@@ -1,6 +1,6 @@
--- STEAL AN EGG | DARK NEON V3
+-- STEAL AN EGG | DARK NEON V4 + SPEED CONTROL
 -- Tracker local com registro manual, busca no historico, contador,
--- desfazer ultimo registro e protecao contra toque duplicado.
+-- desfazer ultimo registro, protecao contra toque duplicado e limpeza confirmada.
 -- Nao le eventos privados, nao inspeciona outros jogadores e nao automatiza
 -- coleta/roubo. OCR nao e suportado diretamente pelo Delta/Luau; requer
 -- um componente Android separado com permissao explicita de captura de tela.
@@ -13,7 +13,7 @@ local player = Players.LocalPlayer
 if not player then return end
 local playerGui = player:WaitForChild("PlayerGui")
 
-local old = playerGui:FindFirstChild("StealEggDarkNeonV3")
+local old = playerGui:FindFirstChild("StealEggDarkNeonV4")
 if old then old:Destroy() end
 
 local C = {
@@ -42,7 +42,7 @@ local MAX_RECORDS = 100
 local DUPLICATE_WINDOW = 3
 
 local screen = Instance.new("ScreenGui")
-screen.Name = "StealEggDarkNeonV3"
+screen.Name = "StealEggDarkNeonV4"
 screen.ResetOnSpawn = false
 screen.IgnoreGuiInset = true
 screen.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
@@ -50,7 +50,7 @@ screen.Parent = playerGui
 
 local main = Instance.new("Frame")
 main.Name = "Main"
-main.Size = UDim2.fromOffset(350, 490)
+main.Size = UDim2.fromOffset(350, 620)
 main.Position = UDim2.new(0.5, -175, 0.5, -245)
 main.BackgroundColor3 = C.bg
 main.BorderSizePixel = 0
@@ -100,7 +100,7 @@ local function button(parent, text, pos, size, color)
 end
 
 local title = label(header, "STEAL AN EGG", UDim2.fromOffset(13, 7), UDim2.new(1, -105, 0, 26), 17, C.white, true)
-local subtitle = label(header, "DARK NEON  •  EGG TRACKER V3", UDim2.fromOffset(14, 34), UDim2.new(1, -110, 0, 16), 9, C.muted, false)
+local subtitle = label(header, "DARK NEON  •  EGG TRACKER V4", UDim2.fromOffset(14, 34), UDim2.new(1, -110, 0, 16), 9, C.muted, false)
 local minimize = button(header, "—", UDim2.new(1, -69, 0, 10), UDim2.fromOffset(27, 27), C.row)
 local close = button(header, "×", UDim2.new(1, -36, 0, 10), UDim2.fromOffset(27, 27), Color3.fromRGB(104, 39, 66))
 
@@ -114,6 +114,12 @@ local selectedIndex, records = 1, {}
 local alertsEnabled, minimized = true, false
 local lastRegisterClock, lastRegisterName = 0, nil
 local searchText = ""
+local clearArmed = false
+local clearToken = 0
+local speedEnabled = false
+local speedValue = 16
+local savedWalkSpeed = 16
+local currentHumanoid = nil
 
 local selector = Instance.new("Frame")
 selector.Size = UDim2.new(1, 0, 0, 96)
@@ -132,9 +138,35 @@ local register = button(body, "＋  REGISTRAR OVO OBSERVADO", UDim2.fromOffset(0
 local alertButton = button(body, "ALERTAS: ON", UDim2.fromOffset(0, 143), UDim2.new(0.5, -4, 0, 29), Color3.fromRGB(49, 91, 70))
 local undoButton = button(body, "DESFAZER ULTIMO", UDim2.new(0.5, 4, 0, 143), UDim2.new(0.5, -4, 0, 29), C.row)
 
-local stats = label(body, "REGISTROS: 0  •  OVOS DIFERENTES: 0", UDim2.fromOffset(2, 176), UDim2.new(1, -4, 0, 16), 9, C.muted, true)
+-- Controle local de velocidade do personagem. O servidor do jogo pode limitar ou sobrescrever este valor.
+local speedPanel = Instance.new("Frame")
+speedPanel.Position = UDim2.fromOffset(0, 178)
+speedPanel.Size = UDim2.new(1, 0, 0, 70)
+speedPanel.BackgroundColor3 = C.panel
+speedPanel.BorderSizePixel = 0
+speedPanel.Parent = body
+Instance.new("UICorner", speedPanel).CornerRadius = UDim.new(0, 9)
+label(speedPanel, "SPEED BOOST  •  16 A 10000", UDim2.fromOffset(9, 3), UDim2.new(1, -18, 0, 15), 9, C.gold, true)
+local speedInput = Instance.new("TextBox")
+speedInput.Position = UDim2.fromOffset(9, 23)
+speedInput.Size = UDim2.fromOffset(105, 34)
+speedInput.BackgroundColor3 = C.row
+speedInput.BorderSizePixel = 0
+speedInput.ClearTextOnFocus = false
+speedInput.Font = Enum.Font.GothamBold
+speedInput.Text = "100"
+speedInput.TextColor3 = C.white
+speedInput.PlaceholderText = "16-10000"
+speedInput.TextSize = 12
+speedInput.Parent = speedPanel
+Instance.new("UICorner", speedInput).CornerRadius = UDim.new(0, 7)
+local applySpeed = button(speedPanel, "APLICAR", UDim2.fromOffset(122, 23), UDim2.fromOffset(94, 34), C.purple2)
+local resetSpeed = button(speedPanel, "NORMAL", UDim2.fromOffset(224, 23), UDim2.new(1, -233, 0, 34), Color3.fromRGB(49, 91, 70))
+local speedStatus = label(speedPanel, "Velocidade: normal", UDim2.fromOffset(9, 57), UDim2.new(1, -18, 0, 11), 8, C.muted, false)
+
+local stats = label(body, "REGISTROS: 0  •  OVOS DIFERENTES: 0", UDim2.fromOffset(2, 254), UDim2.new(1, -4, 0, 16), 9, C.muted, true)
 local search = Instance.new("TextBox")
-search.Position = UDim2.fromOffset(0, 196)
+search.Position = UDim2.fromOffset(0, 274)
 search.Size = UDim2.new(1, 0, 0, 30)
 search.BackgroundColor3 = C.panel
 search.BorderSizePixel = 0
@@ -151,11 +183,11 @@ Instance.new("UICorner", search).CornerRadius = UDim.new(0, 8)
 local searchPadding = Instance.new("UIPadding", search)
 searchPadding.PaddingLeft = UDim.new(0, 10)
 
-local clearButton = button(body, "LIMPAR", UDim2.new(1, -76, 0, 232), UDim2.fromOffset(76, 25), Color3.fromRGB(93, 47, 66))
-local historyTitle = label(body, "HISTORICO", UDim2.fromOffset(2, 234), UDim2.new(1, -86, 0, 21), 9, C.muted, true)
+local clearButton = button(body, "LIMPAR", UDim2.new(1, -76, 0, 310), UDim2.fromOffset(76, 25), Color3.fromRGB(93, 47, 66))
+local historyTitle = label(body, "HISTORICO", UDim2.fromOffset(2, 312), UDim2.new(1, -86, 0, 21), 9, C.muted, true)
 local history = Instance.new("ScrollingFrame")
-history.Position = UDim2.fromOffset(0, 262)
-history.Size = UDim2.new(1, 0, 1, -285)
+history.Position = UDim2.fromOffset(0, 340)
+history.Size = UDim2.new(1, 0, 1, -363)
 history.BackgroundColor3 = C.panel
 history.BorderSizePixel = 0
 history.ScrollBarThickness = 3
@@ -275,10 +307,90 @@ undoButton.Activated:Connect(function()
 end)
 
 clearButton.Activated:Connect(function()
+    if not clearArmed then
+        clearArmed = true
+        clearToken = clearToken + 1
+        local thisToken = clearToken
+        clearButton.Text = "CONFIRMAR?"
+        clearButton.BackgroundColor3 = Color3.fromRGB(150, 75, 48)
+        toast("Toque novamente em LIMPAR para confirmar", C.gold)
+        task.delay(4, function()
+            if clearArmed and clearToken == thisToken and clearButton.Parent then
+                clearArmed = false
+                clearButton.Text = "LIMPAR"
+                clearButton.BackgroundColor3 = Color3.fromRGB(93, 47, 66)
+            end
+        end)
+        return
+    end
+
+    clearArmed = false
+    clearToken = clearToken + 1
     table.clear(records)
     lastRegisterName = nil
     refreshHistory()
+    clearButton.Text = "LIMPAR"
+    clearButton.BackgroundColor3 = Color3.fromRGB(93, 47, 66)
     toast("Historico limpo", C.gold)
+end)
+
+local function getHumanoid()
+    local character = player.Character
+    return character and character:FindFirstChildOfClass("Humanoid") or nil
+end
+
+local function applyCharacterSpeed(value)
+    local humanoid = getHumanoid()
+    if not humanoid then
+        toast("Personagem ainda nao carregou", C.gold)
+        return false
+    end
+    currentHumanoid = humanoid
+    if not speedEnabled then savedWalkSpeed = humanoid.WalkSpeed end
+    humanoid.WalkSpeed = value
+    speedEnabled = true
+    speedValue = value
+    speedStatus.Text = "Velocidade aplicada: " .. tostring(value)
+    toast("Speed Boost: " .. tostring(value), C.green)
+    return true
+end
+
+applySpeed.Activated:Connect(function()
+    local value = tonumber(speedInput.Text)
+    if not value or value ~= value then
+        toast("Digite um numero entre 16 e 10000", C.red)
+        return
+    end
+    value = math.floor(value)
+    if value < 16 or value > 10000 then
+        toast("Use um valor de 0 ate 1000000", C.red)
+        return
+    end
+    applyCharacterSpeed(value)
+end)
+
+resetSpeed.Activated:Connect(function()
+    local humanoid = getHumanoid()
+    if humanoid then
+        humanoid.WalkSpeed = 16
+    end
+    speedEnabled = false
+    speedValue = 16
+    savedWalkSpeed = 16
+    speedInput.Text = "16"
+    speedStatus.Text = "Velocidade: normal (16)"
+    toast("Velocidade restaurada para 16", C.green)
+end)
+
+player.CharacterAdded:Connect(function(character)
+    local humanoid = character:WaitForChild("Humanoid", 10)
+    if humanoid then
+        currentHumanoid = humanoid
+        if speedEnabled then
+            humanoid.WalkSpeed = speedValue
+            speedStatus.Text = "Velocidade reaplicada: " .. tostring(speedValue)
+        end
+    end
 end)
 
 search:GetPropertyChangedSignal("Text"):Connect(function()
@@ -289,7 +401,7 @@ end)
 minimize.Activated:Connect(function()
     minimized = not minimized
     body.Visible = not minimized
-    main.Size = minimized and UDim2.fromOffset(350, 62) or UDim2.fromOffset(350, 490)
+    main.Size = minimized and UDim2.fromOffset(350, 62) or UDim2.fromOffset(350, 620)
     minimize.Text = minimized and "+" or "—"
 end)
 close.Activated:Connect(function() screen:Destroy() end)
@@ -316,4 +428,4 @@ end)
 
 refreshSelected()
 refreshHistory()
-toast("DARK NEON V3 carregado • tracker manual", C.green)
+toast("DARK NEON V4 carregado • tracker + speed", C.green)
