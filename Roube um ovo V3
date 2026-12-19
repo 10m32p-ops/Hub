@@ -1,0 +1,319 @@
+-- STEAL AN EGG | DARK NEON V3
+-- Tracker local com registro manual, busca no historico, contador,
+-- desfazer ultimo registro e protecao contra toque duplicado.
+-- Nao le eventos privados, nao inspeciona outros jogadores e nao automatiza
+-- coleta/roubo. OCR nao e suportado diretamente pelo Delta/Luau; requer
+-- um componente Android separado com permissao explicita de captura de tela.
+-- Compatibilidade pretendida: Roblox Luau; executores podem variar.
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+if not player then return end
+local playerGui = player:WaitForChild("PlayerGui")
+
+local old = playerGui:FindFirstChild("StealEggDarkNeonV3")
+if old then old:Destroy() end
+
+local C = {
+    bg = Color3.fromRGB(15, 11, 24), panel = Color3.fromRGB(25, 18, 39),
+    row = Color3.fromRGB(37, 27, 54), purple = Color3.fromRGB(174, 111, 255),
+    purple2 = Color3.fromRGB(112, 65, 176), white = Color3.fromRGB(246, 240, 255),
+    muted = Color3.fromRGB(177, 161, 197), green = Color3.fromRGB(105, 224, 151),
+    red = Color3.fromRGB(235, 93, 125), gold = Color3.fromRGB(255, 205, 105)
+}
+
+-- Catalogo informativo editavel; confirme os dados dentro do jogo.
+local eggCatalog = {
+    {name="Chicken Egg", rarity="Common", biome="Forest", speed="Nao informado"},
+    {name="Yeti Egg", rarity="Mythic", biome="Snow", speed="170K (referencia comunitaria)"},
+    {name="T-Rex Egg", rarity="Secret", biome="Prehistoric", speed="17M (referencia comunitaria)"},
+    {name="Eternal Phoenix Egg", rarity="Eternal", biome="Eternal", speed="Nao informado"},
+    {name="Swan Egg", rarity="Rare", biome="Nao confirmado", speed="Nao informado"},
+    {name="Scorpion Egg", rarity="Epic", biome="Nao confirmado", speed="Nao informado"},
+    {name="Tiger Egg", rarity="Legendary", biome="Nao confirmado", speed="Nao informado"},
+    {name="Hellhound Egg", rarity="Mythic", biome="Nao confirmado", speed="Nao informado"},
+    {name="Moby Egg", rarity="Secret", biome="Nao confirmado", speed="Nao informado"},
+    {name="Dragon Egg", rarity="Secret", biome="Nao confirmado", speed="Nao informado"}
+}
+local rarityOrder = {Common=1, Uncommon=2, Rare=3, Epic=4, Legendary=5, Mythic=6, Cosmic=7, Secret=8, Eternal=9, Divine=10}
+local MAX_RECORDS = 100
+local DUPLICATE_WINDOW = 3
+
+local screen = Instance.new("ScreenGui")
+screen.Name = "StealEggDarkNeonV3"
+screen.ResetOnSpawn = false
+screen.IgnoreGuiInset = true
+screen.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screen.Parent = playerGui
+
+local main = Instance.new("Frame")
+main.Name = "Main"
+main.Size = UDim2.fromOffset(350, 490)
+main.Position = UDim2.new(0.5, -175, 0.5, -245)
+main.BackgroundColor3 = C.bg
+main.BorderSizePixel = 0
+main.Parent = screen
+Instance.new("UICorner", main).CornerRadius = UDim.new(0, 14)
+local outline = Instance.new("UIStroke", main)
+outline.Color = C.purple
+outline.Thickness = 1.5
+outline.Transparency = 0.12
+
+local header = Instance.new("Frame")
+header.Size = UDim2.new(1, 0, 0, 62)
+header.BackgroundColor3 = C.panel
+header.BorderSizePixel = 0
+header.Parent = main
+Instance.new("UICorner", header).CornerRadius = UDim.new(0, 14)
+
+local function label(parent, text, pos, size, fontSize, color, bold)
+    local l = Instance.new("TextLabel")
+    l.BackgroundTransparency = 1
+    l.Position = pos
+    l.Size = size
+    l.Font = bold and Enum.Font.GothamBold or Enum.Font.Gotham
+    l.Text = text
+    l.TextColor3 = color or C.white
+    l.TextSize = fontSize or 11
+    l.TextXAlignment = Enum.TextXAlignment.Left
+    l.TextYAlignment = Enum.TextYAlignment.Center
+    l.TextTruncate = Enum.TextTruncate.AtEnd
+    l.Parent = parent
+    return l
+end
+
+local function button(parent, text, pos, size, color)
+    local b = Instance.new("TextButton")
+    b.Position, b.Size = pos, size
+    b.BackgroundColor3 = color or C.purple2
+    b.BorderSizePixel = 0
+    b.Font = Enum.Font.GothamBold
+    b.Text = text
+    b.TextColor3 = C.white
+    b.TextSize = 11
+    b.AutoButtonColor = true
+    b.Parent = parent
+    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 8)
+    return b
+end
+
+local title = label(header, "STEAL AN EGG", UDim2.fromOffset(13, 7), UDim2.new(1, -105, 0, 26), 17, C.white, true)
+local subtitle = label(header, "DARK NEON  •  EGG TRACKER V3", UDim2.fromOffset(14, 34), UDim2.new(1, -110, 0, 16), 9, C.muted, false)
+local minimize = button(header, "—", UDim2.new(1, -69, 0, 10), UDim2.fromOffset(27, 27), C.row)
+local close = button(header, "×", UDim2.new(1, -36, 0, 10), UDim2.fromOffset(27, 27), Color3.fromRGB(104, 39, 66))
+
+local body = Instance.new("Frame")
+body.BackgroundTransparency = 1
+body.Position = UDim2.fromOffset(12, 72)
+body.Size = UDim2.new(1, -24, 1, -84)
+body.Parent = main
+
+local selectedIndex, records = 1, {}
+local alertsEnabled, minimized = true, false
+local lastRegisterClock, lastRegisterName = 0, nil
+local searchText = ""
+
+local selector = Instance.new("Frame")
+selector.Size = UDim2.new(1, 0, 0, 96)
+selector.BackgroundColor3 = C.panel
+selector.BorderSizePixel = 0
+selector.Parent = body
+Instance.new("UICorner", selector).CornerRadius = UDim.new(0, 10)
+label(selector, "OVO SELECIONADO", UDim2.fromOffset(11, 6), UDim2.new(1, -22, 0, 15), 9, C.muted, true)
+local eggName = label(selector, "", UDim2.fromOffset(11, 23), UDim2.new(1, -92, 0, 21), 14, C.white, true)
+local eggDetails = label(selector, "", UDim2.fromOffset(11, 46), UDim2.new(1, -22, 0, 16), 9, C.muted, false)
+local eggSpeed = label(selector, "", UDim2.fromOffset(11, 64), UDim2.new(1, -22, 0, 15), 9, C.muted, false)
+local prevEgg = button(selector, "‹", UDim2.new(1, -78, 0, 7), UDim2.fromOffset(29, 27), C.row)
+local nextEgg = button(selector, "›", UDim2.new(1, -43, 0, 7), UDim2.fromOffset(29, 27), C.row)
+
+local register = button(body, "＋  REGISTRAR OVO OBSERVADO", UDim2.fromOffset(0, 103), UDim2.new(1, 0, 0, 34), C.purple2)
+local alertButton = button(body, "ALERTAS: ON", UDim2.fromOffset(0, 143), UDim2.new(0.5, -4, 0, 29), Color3.fromRGB(49, 91, 70))
+local undoButton = button(body, "DESFAZER ULTIMO", UDim2.new(0.5, 4, 0, 143), UDim2.new(0.5, -4, 0, 29), C.row)
+
+local stats = label(body, "REGISTROS: 0  •  OVOS DIFERENTES: 0", UDim2.fromOffset(2, 176), UDim2.new(1, -4, 0, 16), 9, C.muted, true)
+local search = Instance.new("TextBox")
+search.Position = UDim2.fromOffset(0, 196)
+search.Size = UDim2.new(1, 0, 0, 30)
+search.BackgroundColor3 = C.panel
+search.BorderSizePixel = 0
+search.ClearTextOnFocus = false
+search.Font = Enum.Font.Gotham
+search.PlaceholderText = "Buscar no historico..."
+search.PlaceholderColor3 = C.muted
+search.Text = ""
+search.TextColor3 = C.white
+search.TextSize = 10
+search.TextXAlignment = Enum.TextXAlignment.Left
+search.Parent = body
+Instance.new("UICorner", search).CornerRadius = UDim.new(0, 8)
+local searchPadding = Instance.new("UIPadding", search)
+searchPadding.PaddingLeft = UDim.new(0, 10)
+
+local clearButton = button(body, "LIMPAR", UDim2.new(1, -76, 0, 232), UDim2.fromOffset(76, 25), Color3.fromRGB(93, 47, 66))
+local historyTitle = label(body, "HISTORICO", UDim2.fromOffset(2, 234), UDim2.new(1, -86, 0, 21), 9, C.muted, true)
+local history = Instance.new("ScrollingFrame")
+history.Position = UDim2.fromOffset(0, 262)
+history.Size = UDim2.new(1, 0, 1, -285)
+history.BackgroundColor3 = C.panel
+history.BorderSizePixel = 0
+history.ScrollBarThickness = 3
+history.ScrollBarImageColor3 = C.purple
+history.CanvasSize = UDim2.fromOffset(0, 0)
+history.Parent = body
+Instance.new("UICorner", history).CornerRadius = UDim.new(0, 9)
+local historyLayout = Instance.new("UIListLayout")
+historyLayout.Padding = UDim.new(0, 5)
+historyLayout.SortOrder = Enum.SortOrder.LayoutOrder
+historyLayout.Parent = history
+local historyPadding = Instance.new("UIPadding", history)
+historyPadding.PaddingTop = UDim.new(0, 5)
+historyPadding.PaddingLeft = UDim.new(0, 4)
+historyPadding.PaddingRight = UDim.new(0, 4)
+
+local function toast(message, color)
+    local t = Instance.new("TextLabel")
+    t.AnchorPoint = Vector2.new(0.5, 1)
+    t.Position = UDim2.new(0.5, 0, 1, -18)
+    t.Size = UDim2.fromOffset(300, 34)
+    t.BackgroundColor3 = C.panel
+    t.BorderSizePixel = 0
+    t.Font = Enum.Font.GothamMedium
+    t.Text = message
+    t.TextColor3 = color or C.white
+    t.TextSize = 10
+    t.Parent = screen
+    Instance.new("UICorner", t).CornerRadius = UDim.new(0, 8)
+    local stroke = Instance.new("UIStroke", t)
+    stroke.Color = C.purple
+    task.delay(2.3, function() if t.Parent then t:Destroy() end end)
+end
+
+local function refreshSelected()
+    local item = eggCatalog[selectedIndex]
+    eggName.Text = item.name
+    eggDetails.Text = "Raridade: " .. item.rarity .. "   |   Bioma: " .. item.biome
+    eggSpeed.Text = "Velocidade: " .. item.speed
+end
+
+local function refreshHistory()
+    for _, child in ipairs(history:GetChildren()) do
+        if child:IsA("Frame") then child:Destroy() end
+    end
+    local unique = {}
+    for _, r in ipairs(records) do unique[r.name] = true end
+    local uniqueCount = 0
+    for _ in pairs(unique) do uniqueCount = uniqueCount + 1 end
+    stats.Text = "REGISTROS: " .. #records .. "  •  OVOS DIFERENTES: " .. uniqueCount
+
+    local shown = 0
+    local query = string.lower(searchText)
+    for i = #records, 1, -1 do
+        local r = records[i]
+        local haystack = string.lower(r.name .. " " .. r.rarity .. " " .. r.biome)
+        if query == "" or string.find(haystack, query, 1, true) then
+            shown = shown + 1
+            local row = Instance.new("Frame")
+            row.Size = UDim2.new(1, -2, 0, 42)
+            row.BackgroundColor3 = C.row
+            row.BorderSizePixel = 0
+            row.LayoutOrder = shown
+            row.Parent = history
+            Instance.new("UICorner", row).CornerRadius = UDim.new(0, 7)
+            label(row, r.name .. "  •  " .. r.rarity, UDim2.fromOffset(8, 3), UDim2.new(1, -16, 0, 18), 10, C.white, true)
+            label(row, r.biome .. "  |  " .. r.time, UDim2.fromOffset(8, 21), UDim2.new(1, -16, 0, 15), 8, C.muted, false)
+        end
+    end
+    historyTitle.Text = "HISTORICO (" .. shown .. ")"
+    history.CanvasSize = UDim2.fromOffset(0, historyLayout.AbsoluteContentSize.Y + 12)
+end
+
+prevEgg.Activated:Connect(function()
+    selectedIndex = selectedIndex - 1
+    if selectedIndex < 1 then selectedIndex = #eggCatalog end
+    refreshSelected()
+end)
+nextEgg.Activated:Connect(function()
+    selectedIndex = selectedIndex + 1
+    if selectedIndex > #eggCatalog then selectedIndex = 1 end
+    refreshSelected()
+end)
+
+register.Activated:Connect(function()
+    local item = eggCatalog[selectedIndex]
+    local now = os.clock()
+    if lastRegisterName == item.name and now - lastRegisterClock < DUPLICATE_WINDOW then
+        toast("Toque duplicado ignorado", C.gold)
+        return
+    end
+    lastRegisterName, lastRegisterClock = item.name, now
+    table.insert(records, {name=item.name, rarity=item.rarity, biome=item.biome, time=os.date("%H:%M:%S")})
+    while #records > MAX_RECORDS do table.remove(records, 1) end
+    refreshHistory()
+    local level = rarityOrder[item.rarity] or 0
+    if alertsEnabled and level >= (rarityOrder.Mythic or 6) then
+        toast("OVO RARO REGISTRADO: " .. item.name, C.gold)
+    else
+        toast("Registro adicionado: " .. item.name, C.green)
+    end
+end)
+
+alertButton.Activated:Connect(function()
+    alertsEnabled = not alertsEnabled
+    alertButton.Text = alertsEnabled and "ALERTAS: ON" or "ALERTAS: OFF"
+    alertButton.BackgroundColor3 = alertsEnabled and Color3.fromRGB(49, 91, 70) or C.row
+    toast(alertsEnabled and "Alertas locais ativados" or "Alertas locais desativados")
+end)
+
+undoButton.Activated:Connect(function()
+    if #records == 0 then toast("Nao ha registro para desfazer", C.muted) return end
+    local removed = table.remove(records)
+    lastRegisterName = nil
+    refreshHistory()
+    toast("Ultimo registro removido: " .. removed.name, C.gold)
+end)
+
+clearButton.Activated:Connect(function()
+    table.clear(records)
+    lastRegisterName = nil
+    refreshHistory()
+    toast("Historico limpo", C.gold)
+end)
+
+search:GetPropertyChangedSignal("Text"):Connect(function()
+    searchText = search.Text
+    refreshHistory()
+end)
+
+minimize.Activated:Connect(function()
+    minimized = not minimized
+    body.Visible = not minimized
+    main.Size = minimized and UDim2.fromOffset(350, 62) or UDim2.fromOffset(350, 490)
+    minimize.Text = minimized and "+" or "—"
+end)
+close.Activated:Connect(function() screen:Destroy() end)
+
+-- Arrastar com toque ou mouse.
+local dragging, dragInput, dragStart, startPosition = false, nil, nil, nil
+header.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging, dragStart, startPosition = true, input.Position, main.Position
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then dragging = false end
+        end)
+    end
+end)
+header.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then dragInput = input end
+end)
+UserInputService.InputChanged:Connect(function(input)
+    if dragging and input == dragInput then
+        local delta = input.Position - dragStart
+        main.Position = UDim2.new(startPosition.X.Scale, startPosition.X.Offset + delta.X, startPosition.Y.Scale, startPosition.Y.Offset + delta.Y)
+    end
+end)
+
+refreshSelected()
+refreshHistory()
+toast("DARK NEON V3 carregado • tracker manual", C.green)
