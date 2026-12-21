@@ -102,8 +102,9 @@ local function saveConfig()
     task.delay(0.6, function()
         configSaveQueued = false
         local data = {
-            speed = speedValue,
-            superJump = superJumpEnabled,
+            speed = speedValue,      
+        superJump = superJumpEnabled,
+        jumpPower = jumpPowerValue,
             saturation = saturation,
 brightness = brightness
         }
@@ -123,7 +124,11 @@ local WHITE = Color3.fromRGB(240,240,245)
 local MUTED = Color3.fromRGB(145,145,155)
 
 -- CONFIGURACOES
-local SUPER_JUMP_POWER = 200
+local jumpPowerValue = math.clamp(
+    math.floor(tonumber(loadedConfig.jumpPower) or 200),
+    1,
+    1000
+)
 local originalJumpSettings = {}
 
 -- LIMPAR VERSÃO ANTIGA
@@ -317,7 +322,7 @@ local function applySuperJump(humanoid)
 
     if superJumpEnabled then
         humanoid.UseJumpPower = true
-        humanoid.JumpPower = SUPER_JUMP_POWER
+        humanoid.JumpPower = jumpPowerValue
     else
         humanoid.UseJumpPower = original.useJumpPower
         humanoid.JumpPower = original.jumpPower
@@ -869,26 +874,153 @@ resetSpeed.MouseButton1Click:Connect(function()
     updateSpeed(16)
 end)
 
--- SUPER JUMP
-local jumpCard = makeCard(movementPage,"SUPER JUMP",105)
+
+-- SUPER JUMP AJUSTAVEL
+local jumpCard = makeCard(
+    movementPage,
+    "SUPER JUMP",
+    155
+)
 
 local jumpButton = makeActionButton(
-    jumpCard,"SUPER JUMP: DESLIGADO",
-    UDim2.new(0,12,0,48),
-    UDim2.new(1,-24,0,38)
+    jumpCard,
+    superJumpEnabled and "SUPER JUMP: LIGADO"
+        or "SUPER JUMP: DESLIGADO",
+    UDim2.new(0,12,0,38),
+    UDim2.new(1,-24,0,32)
 )
 
 jumpButton.MouseButton1Click:Connect(function()
-    superJumpEnabled=not superJumpEnabled
+    superJumpEnabled = not superJumpEnabled
 
-    if superJumpEnabled then
-        jumpButton.Text="SUPER JUMP: LIGADO"
-    else
-        jumpButton.Text="SUPER JUMP: DESLIGADO"
-    end
+    jumpButton.Text = superJumpEnabled
+        and "SUPER JUMP: LIGADO"
+        or "SUPER JUMP: DESLIGADO"
 
     applySuperJump(getHumanoid())
     saveConfig()
+end)
+
+-- VALOR DO PULO
+local jumpLabel = makeLabel(
+    jumpCard,
+    "ALTURA DO PULO: "..jumpPowerValue,
+    UDim2.new(1,-24,0,22),
+    UDim2.new(0,12,0,77),
+    Enum.Font.GothamBold,
+    WHITE
+)
+
+jumpLabel.TextSize=11
+
+-- BARRA AJUSTAVEL
+local jumpTrack = create("TextButton",{
+    Size=UDim2.new(1,-30,0,14),
+    Position=UDim2.new(0,15,0,112),
+    BackgroundColor3=SOFT,
+    Text="",
+    BorderSizePixel=0,
+    AutoButtonColor=false,
+    Active=true
+},jumpCard)
+
+round(jumpTrack,10)
+
+local jumpFill = create("Frame",{
+    Size=UDim2.new(jumpPowerValue/1000,0,1,0),
+    BackgroundColor3=currentTheme,
+    BorderSizePixel=0
+},jumpTrack)
+
+round(jumpFill,10)
+registerBackground(jumpFill)
+
+local jumpKnob = create("Frame",{
+    Size=UDim2.new(0,18,0,18),
+    Position=UDim2.new(jumpPowerValue/1000,-9,0.5,-9),
+    BackgroundColor3=currentTheme,
+    BorderSizePixel=0,
+    ZIndex=5
+},jumpTrack)
+
+round(jumpKnob,18)
+registerBackground(jumpKnob)
+
+local function updateJump(value)
+    jumpPowerValue=math.clamp(
+        math.floor(value+0.5),
+        1,
+        1000
+    )
+
+    jumpLabel.Text="ALTURA DO PULO: "..jumpPowerValue
+
+    local ratio=jumpPowerValue/1000
+
+    jumpFill.Size=UDim2.new(ratio,0,1,0)
+    jumpKnob.Position=UDim2.new(ratio,-9,0.5,-9)
+
+    if superJumpEnabled then
+        applySuperJump(getHumanoid())
+    end
+
+    saveConfig()
+end
+
+-- ARRASTE TOUCH + MOUSE
+local jumpDragging=false
+local jumpInput=nil
+
+local function moveJumpSlider(input)
+    local width=jumpTrack.AbsoluteSize.X
+    if width<=0 then return end
+
+    local ratio=math.clamp(
+        (input.Position.X-jumpTrack.AbsolutePosition.X)/width,
+        0,
+        1
+    )
+
+    updateJump(math.max(1,ratio*1000))
+end
+
+local function startJumpSlider(input)
+    if input.UserInputType==Enum.UserInputType.MouseButton1
+    or input.UserInputType==Enum.UserInputType.Touch then
+        jumpDragging=true
+        jumpInput=input
+        moveJumpSlider(input)
+    end
+end
+
+jumpTrack.InputBegan:Connect(startJumpSlider)
+jumpKnob.InputBegan:Connect(startJumpSlider)
+
+local jumpChanged = UIS.InputChanged:Connect(function(input)
+    if not jumpDragging then return end
+
+    if jumpInput.UserInputType==Enum.UserInputType.MouseButton1 then
+        if input.UserInputType==Enum.UserInputType.MouseMovement then
+            moveJumpSlider(input)
+        end
+    elseif input==jumpInput then
+        moveJumpSlider(input)
+    end
+end)
+
+local jumpEnded = UIS.InputEnded:Connect(function(input)
+    if jumpInput and (
+        input==jumpInput
+        or input.UserInputType==Enum.UserInputType.MouseButton1
+    ) then
+        jumpDragging=false
+        jumpInput=nil
+    end
+end)
+
+jumpTrack.Destroying:Connect(function()
+    jumpChanged:Disconnect()
+    jumpEnded:Disconnect()
 end)
 
 -- TEMAS
@@ -1041,12 +1173,16 @@ resetTheme.MouseButton1Click:Connect(function()
     setStatus("TEMA RESTAURADO")
 end)
 
--- FPS INDEPENDENTE
-local fpsPanel = create("Frame",{
-    Name="VENOX_FPS",
-    Size=UDim2.new(0,105,0,32),
+
+-- =====================================
+-- VENOX HUD UNIFICADO FPS + PING
+-- =====================================
+
+local hudPanel = create("Frame",{
+    Name="VENOX_FPS_PING",
+    Size=UDim2.new(0,205,0,34),
     Position=UDim2.new(0,20,0,100),
-    BackgroundColor3=Color3.fromRGB(25,25,30),
+    BackgroundColor3=Color3.fromRGB(15,15,19),
     BackgroundTransparency=0.12,
     BorderSizePixel=0,
     Active=true,
@@ -1054,37 +1190,68 @@ local fpsPanel = create("Frame",{
     ZIndex=100
 },gui)
 
-round(fpsPanel,8)
-fpsStroke = registerStroke(fpsPanel)
-fpsStroke.Thickness=1.5
+round(hudPanel,9)
 
+local hudStroke = registerStroke(hudPanel)
+hudStroke.Thickness=1.5
+
+-- FPS
 local fpsTitle = makeLabel(
-    fpsPanel,"FPS",
-    UDim2.new(0,35,1,0),
-    UDim2.new(0,8,0,0),
+    hudPanel,"FPS",
+    UDim2.new(0,30,1,0),
+    UDim2.new(0,9,0,0),
     Enum.Font.GothamBold,MUTED
 )
-
 fpsTitle.TextSize=10
 fpsTitle.ZIndex=102
 fpsTitle.TextYAlignment=Enum.TextYAlignment.Center
 fpsTitle.TextWrapped=false
 
 local fpsValueLabel = makeLabel(
-    fpsPanel,"--",
-    UDim2.new(0,48,1,0),
-    UDim2.new(1,-56,0,0),
+    hudPanel,"--",
+    UDim2.new(0,40,1,0),
+    UDim2.new(0,39,0,0),
     Enum.Font.GothamBold,WHITE
 )
-
 fpsValueLabel.TextSize=14
-fpsValueLabel.TextXAlignment=Enum.TextXAlignment.Right
-fpsValueLabel.TextYAlignment=Enum.TextYAlignment.Center
-fpsValueLabel.TextWrapped=false
 fpsValueLabel.ZIndex=102
+fpsValueLabel.TextYAlignment=Enum.TextYAlignment.Center
 
-local fpsDragHandle = create("TextButton",{
-    Name="FPS_DRAG_HANDLE",
+-- DIVISOR
+create("Frame",{
+    Size=UDim2.new(0,1,0,19),
+    Position=UDim2.new(0,91,0.5,-9),
+    BackgroundColor3=SOFT,
+    BorderSizePixel=0,
+    ZIndex=102
+},hudPanel)
+
+-- PING
+local pingTitle = makeLabel(
+    hudPanel,"PING",
+    UDim2.new(0,39,1,0),
+    UDim2.new(0,101,0,0),
+    Enum.Font.GothamBold,MUTED
+)
+pingTitle.TextSize=10
+pingTitle.ZIndex=102
+pingTitle.TextYAlignment=Enum.TextYAlignment.Center
+
+local pingValueLabel = makeLabel(
+    hudPanel,"-- MS",
+    UDim2.new(0,57,1,0),
+    UDim2.new(1,-65,0,0),
+    Enum.Font.GothamBold,WHITE
+)
+pingValueLabel.TextSize=13
+pingValueLabel.TextXAlignment=Enum.TextXAlignment.Right
+pingValueLabel.TextYAlignment=Enum.TextYAlignment.Center
+pingValueLabel.TextWrapped=false
+pingValueLabel.ZIndex=102
+
+-- ARRASTE UNIFICADO
+local hudDragHandle = create("TextButton",{
+    Name="HUD_DRAG_HANDLE",
     Size=UDim2.new(1,0,1,0),
     Position=UDim2.new(0,0,0,0),
     BackgroundTransparency=1,
@@ -1093,10 +1260,11 @@ local fpsDragHandle = create("TextButton",{
     AutoButtonColor=false,
     ZIndex=101,
     Active=true
-},fpsPanel)
+},hudPanel)
 
-makeDraggable(fpsPanel,fpsDragHandle)
+makeDraggable(hudPanel,hudDragHandle)
 
+-- CONTADOR FPS
 local fpsFrames=0
 local fpsElapsed=0
 
@@ -1107,8 +1275,36 @@ local fpsConnection = RunService.Heartbeat:Connect(function(dt)
     if fpsElapsed>=1 then
         local fps=math.floor(fpsFrames/fpsElapsed+0.5)
         fpsValueLabel.Text=tostring(fps)
+
         fpsFrames=0
         fpsElapsed=0
+    end
+end)
+
+-- LEITURA PING
+local function updatePing()
+    local ok,value=pcall(function()
+        return Stats.Network.ServerStatsItem["Data Ping"]:GetValueString()
+    end)
+
+    if ok and value then
+        local digits=tostring(value):match("[%d%.]+")
+
+        if digits then
+            pingValueLabel.Text=
+                tostring(math.floor(tonumber(digits)+0.5)).." MS"
+        else
+            pingValueLabel.Text=tostring(value)
+        end
+    else
+        pingValueLabel.Text="-- MS"
+    end
+end
+
+task.spawn(function()
+    while gui.Parent do
+        updatePing()
+        task.wait(1)
     end
 end)
 
