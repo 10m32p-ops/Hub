@@ -69,21 +69,32 @@ if configSaveAvailable then
     end
 end
 
--- TEMAS
-local themes = {
-    Vermelho=Color3.fromRGB(255,85,100),
-    Azul=Color3.fromRGB(65,140,255),
-    Verde=Color3.fromRGB(50,205,130),
-    Roxo=Color3.fromRGB(165,105,255),
-    Laranja=Color3.fromRGB(255,145,65)
-}
+-- TEMA PERSONALIZAVEL
+local saturation = math.clamp(
+    tonumber(loadedConfig.saturation) or 82, 0, 100
+)
 
-local speedValue = (type(loadedConfig.speed) == "number") and math.clamp(math.floor(loadedConfig.speed), 0, 1000) or 16
-local superJumpEnabled = (type(loadedConfig.superJump) == "boolean") and loadedConfig.superJump or false
-local selectedThemeName = (type(loadedConfig.theme) == "string" and themes[loadedConfig.theme]) and loadedConfig.theme or "Vermelho"
-local currentTheme = themes[selectedThemeName]
+local brightness = math.clamp(
+    tonumber(loadedConfig.brightness) or 33, 0, 100
+)
 
-local function saveConfig()
+local speedValue = math.clamp(
+    math.floor(tonumber(loadedConfig.speed) or 16),
+    0, 1000
+)
+
+local superJumpEnabled = loadedConfig.superJump == true
+
+local function getThemeColor()
+    return Color3.fromHSV(
+        270 / 360,
+        saturation / 100,
+        brightness / 100
+    )
+end
+
+local currentTheme = getThemeColor()
+
     if not configSaveAvailable then return end
     if configSaveQueued then return end
     configSaveQueued = true
@@ -92,7 +103,8 @@ local function saveConfig()
         local data = {
             speed = speedValue,
             superJump = superJumpEnabled,
-            theme = selectedThemeName
+            saturation = saturation,
+brightness = brightness
         }
         local ok, encoded = pcall(function()
             return HttpService:JSONEncode(data)
