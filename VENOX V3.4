@@ -892,86 +892,154 @@ jumpButton.MouseButton1Click:Connect(function()
 end)
 
 -- TEMAS
-local themeCard = makeCard(
-    themePage,
-    "PERSONALIZAR INTERFACE",
-    65
-)
-
-makeLabel(
-    themeCard,"Escolha uma cor para todo o painel.",
-    UDim2.new(1,-20,0,20),
-    UDim2.new(0,12,0,35),
-    Enum.Font.Gotham,MUTED
-)
-
-local themeNames = {
-    "Vermelho",
-    "Azul",
-    "Verde",
-    "Roxo",
-    "Laranja"
-}
-
 local fpsStroke
 local pingStroke
 
 local function applyTheme()
-    for _,stroke in ipairs(accentStrokes) do
-        if stroke and stroke.Parent then
-            stroke.Color=currentTheme
+    currentTheme = getThemeColor()
+
+    for _, stroke in ipairs(accentStrokes) do
+        if stroke.Parent then
+            stroke.Color = currentTheme
         end
     end
 
-    for _,object in ipairs(accentBackgrounds) do
-        if object and object.Parent then
-            object.BackgroundColor3=currentTheme
+    for _, obj in ipairs(accentBackgrounds) do
+        if obj.Parent then
+            obj.BackgroundColor3 = currentTheme
         end
     end
 
-    for _,object in ipairs(accentTexts) do
-        if object and object.Parent then
-            object.TextColor3=currentTheme
+    for _, obj in ipairs(accentTexts) do
+        if obj.Parent then
+            obj.TextColor3 = currentTheme
         end
     end
 
-    for _,page in pairs(pages) do
-        page.ScrollBarImageColor3=currentTheme
-    end
-
-    if fpsStroke then
-        fpsStroke.Color=currentTheme
-    end
-
-    if pingStroke then
-        pingStroke.Color=currentTheme
+    for _, page in pairs(pages) do
+        page.ScrollBarImageColor3 = currentTheme
     end
 
     showPage(currentPage)
 end
 
-for _,name in ipairs(themeNames) do
-    local button = create("TextButton",{
-        Size=UDim2.new(1,-24,0,38),
-        BackgroundColor3=themes[name],
-        Text=name,
-        TextColor3=Color3.new(1,1,1),
-        TextSize=12,
-        Font=Enum.Font.GothamBold,
-        BorderSizePixel=0
-    },themePage)
+local themeCard = makeCard(
+    themePage, "PERSONALIZAR TEMA", 210
+)
 
-    round(button,7)
+local refreshControls = {}
 
-    button.MouseButton1Click:Connect(function()
-        currentTheme=themes[name]
-        selectedThemeName=name
+local function makeThemeSlider(name, y, isSat)
+    local label = makeLabel(
+        themeCard, "",
+        UDim2.new(1,-24,0,24),
+        UDim2.new(0,12,0,y),
+        Enum.Font.GothamBold, WHITE
+    )
 
+    local track = create("TextButton", {
+        Size = UDim2.new(1,-30,0,20),
+        Position = UDim2.new(0,15,0,y+28),
+        BackgroundColor3 = SOFT,
+        Text = "",
+        BorderSizePixel = 0,
+        AutoButtonColor = false
+    }, themeCard)
+
+    round(track,10)
+
+    local fill = create("Frame", {
+        Size = UDim2.new(0,0,1,0),
+        BackgroundColor3 = currentTheme,
+        BorderSizePixel = 0
+    }, track)
+
+    round(fill,10)
+    registerBackground(fill)
+
+    local function refresh()
+        local value = isSat and saturation or brightness
+        label.Text = name..": "..value.."%"
+        fill.Size = UDim2.new(value/100,0,1,0)
+    end
+
+    local activeInput
+
+    local function update(input)
+        local width = track.AbsoluteSize.X
+        if width <= 0 then return end
+
+        local value = math.clamp(math.floor(
+            (input.Position.X-track.AbsolutePosition.X)
+            / width * 100 + 0.5
+        ),0,100)
+
+        if isSat then
+            saturation = value
+        else
+            brightness = value
+        end
+
+        refresh()
         applyTheme()
         saveConfig()
-        setStatus("TEMA "..string.upper(name))
+    end
+
+    track.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.Touch
+        or input.UserInputType == Enum.UserInputType.MouseButton1 then
+            activeInput = input
+            update(input)
+        end
     end)
+
+    local changed = UIS.InputChanged:Connect(function(input)
+        if not activeInput then return end
+
+        if input == activeInput or (
+            activeInput.UserInputType == Enum.UserInputType.MouseButton1
+            and input.UserInputType == Enum.UserInputType.MouseMovement
+        ) then
+            update(input)
+        end
+    end)
+
+    local ended = UIS.InputEnded:Connect(function(input)
+        if input == activeInput then
+            activeInput = nil
+        end
+    end)
+
+    track.Destroying:Connect(function()
+        changed:Disconnect()
+        ended:Disconnect()
+    end)
+
+    refresh()
+    table.insert(refreshControls, refresh)
 end
+
+makeThemeSlider("SATURACAO",40,true)
+makeThemeSlider("BRILHO",105,false)
+
+local resetTheme = makeActionButton(
+    themeCard, "RESTAURAR PADRAO",
+    UDim2.new(0,12,0,165),
+    UDim2.new(1,-24,0,35)
+)
+
+resetTheme.MouseButton1Click:Connect(function()
+    saturation = 82
+    brightness = 33
+
+    for _, refresh in ipairs(refreshControls) do
+        refresh()
+    end
+
+    applyTheme()
+    saveConfig()
+    setStatus("TEMA RESTAURADO")
+end)
 
 -- FPS INDEPENDENTE
 local fpsPanel = create("Frame",{
