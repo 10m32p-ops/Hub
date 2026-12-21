@@ -95,6 +95,7 @@ end
 
 local currentTheme = getThemeColor()
 
+local function saveConfig()
     if not configSaveAvailable then return end
     if configSaveQueued then return end
     configSaveQueued = true
