@@ -1,0 +1,1042 @@
+--[[
+================================================
+              VENOX V3.4
+       FPS + PING + CONFIG SAVE
+================================================
+20 BIOMAS + ZONA SEGURA
+FPS E PING INDEPENDENTES E ARRASTAVEIS
+SALVAMENTO DE CONFIGURACOES
+5 TEMAS COMPLETOS
+SUPER JUMP
+VELOCIDADE DESLIZANTE 0 A 1000
+PAINEL PRINCIPAL ARRASTAVEL
+BOTAO MINIMIZAR E RESTAURAR
+CORRECAO TOUCH + MOUSE
+================================================
+]]
+
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local Stats = game:GetService("Stats")
+local HttpService = game:GetService("HttpService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+-- BIOMAS ORIGINAIS
+
+local biomes = {
+{name="1. Pastagem",pos=Vector3.new(-7.06,3.81,425.91)},
+{name="2. Praia",pos=Vector3.new(-48.95,14.36,586.21)},
+{name="3. Deserto",pos=Vector3.new(-17.74,3.81,746.87)},
+{name="4. Selva",pos=Vector3.new(-18.39,14.96,1018.78)},
+{name="5. Neve",pos=Vector3.new(-28.69,14.36,1215.97)},
+{name="6. Vulcão",pos=Vector3.new(-22.35,14.36,1577)},
+{name="7. Oceano",pos=Vector3.new(-29.69,18.10,1892.64)},
+{name="8. Terras agrícolas",pos=Vector3.new(-104.88,27.79,2430.46)},
+{name="9. Arco-íris",pos=Vector3.new(-69.10,14.36,2995.48)},
+{name="10. Flor de cerejeira",pos=Vector3.new(-43.68,20.61,3578.59)},
+{name="11. Templo titas",pos=Vector3.new(-23.63,20.61,4075.46)},
+{name="12. Picos de magma",pos=Vector3.new(-51.87,14.36,4818.86)},
+{name="13. Céu",pos=Vector3.new(-102.44,15.07,5574.91)},
+{name="14. Caverna de cristal",pos=Vector3.new(-118.05,14.36,6471.63)},
+{name="15. Floresta encantada",pos=Vector3.new(-70.29,14.36,6775.29)},
+{name="16. Vale da luz gelada",pos=Vector3.new(9.25,14.36,7363.38)},
+{name="17. Reino da tempestade",pos=Vector3.new(-15.57,14.36,7962.38)},
+{name="18. Atlantis afundada",pos=Vector3.new(-22.65,14.36,8706.26)},
+{name="19. Nebulosa da chuva estrelada",pos=Vector3.new(-39.32,14.36,9622.19)},
+{name="20. Iron Sintadel",pos=Vector3.new(-21.45,21.82,10276.79)}
+}
+
+local safeZone = Vector3.new(-4.98,3.81,353.75)
+
+-- CONFIGURACOES SALVAS
+local CONFIG_FILE = "VENOX_config.json"
+local loadedConfig = {}
+local configSaveQueued = false
+local configSaveAvailable = type(writefile) == "function" and type(readfile) == "function"
+
+if configSaveAvailable then
+    local ok, raw = pcall(readfile, CONFIG_FILE)
+    if ok and type(raw) == "string" and raw ~= "" then
+        local decodedOk, decoded = pcall(function()
+            return HttpService:JSONDecode(raw)
+        end)
+        if decodedOk and type(decoded) == "table" then
+            loadedConfig = decoded
+        end
+    end
+end
+
+-- TEMAS
+local themes = {
+    Vermelho=Color3.fromRGB(255,85,100),
+    Azul=Color3.fromRGB(65,140,255),
+    Verde=Color3.fromRGB(50,205,130),
+    Roxo=Color3.fromRGB(165,105,255),
+    Laranja=Color3.fromRGB(255,145,65)
+}
+
+local speedValue = (type(loadedConfig.speed) == "number") and math.clamp(math.floor(loadedConfig.speed), 0, 1000) or 16
+local superJumpEnabled = (type(loadedConfig.superJump) == "boolean") and loadedConfig.superJump or false
+local selectedThemeName = (type(loadedConfig.theme) == "string" and themes[loadedConfig.theme]) and loadedConfig.theme or "Vermelho"
+local currentTheme = themes[selectedThemeName]
+
+local function saveConfig()
+    if not configSaveAvailable then return end
+    if configSaveQueued then return end
+    configSaveQueued = true
+    task.delay(0.6, function()
+        configSaveQueued = false
+        local data = {
+            speed = speedValue,
+            superJump = superJumpEnabled,
+            theme = selectedThemeName
+        }
+        local ok, encoded = pcall(function()
+            return HttpService:JSONEncode(data)
+        end)
+        if ok then pcall(writefile, CONFIG_FILE, encoded) end
+    end)
+end
+
+-- CORES
+local BG = Color3.fromRGB(15,15,19)
+local PANEL = Color3.fromRGB(23,23,28)
+local CARD = Color3.fromRGB(29,29,35)
+local SOFT = Color3.fromRGB(39,39,46)
+local WHITE = Color3.fromRGB(240,240,245)
+local MUTED = Color3.fromRGB(145,145,155)
+
+-- CONFIGURACOES
+local SUPER_JUMP_POWER = 200
+local originalJumpSettings = {}
+
+-- LIMPAR VERSÃO ANTIGA
+local old = playerGui:FindFirstChild("VENOX")
+if old then
+    old:Destroy()
+end
+
+-- INTERFACE
+local gui = Instance.new("ScreenGui")
+gui.Name = "VENOX"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = false
+gui.DisplayOrder = 100
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.Parent = playerGui
+
+local function create(class,props,parent)
+    local obj = Instance.new(class)
+    for key,value in pairs(props) do
+        obj[key] = value
+    end
+    obj.Parent = parent
+    return obj
+end
+
+local function round(obj,radius)
+    create("UICorner",{
+        CornerRadius=UDim.new(0,radius or 8)
+    },obj)
+end
+
+-- REGISTRO DE TEMA
+local accentStrokes = {}
+local accentBackgrounds = {}
+local accentTexts = {}
+
+local function registerStroke(obj)
+    local stroke = create("UIStroke",{
+        Color=currentTheme,
+        Thickness=1,
+        Transparency=0.2
+    },obj)
+    table.insert(accentStrokes,stroke)
+    return stroke
+end
+
+local function registerBackground(obj)
+    table.insert(accentBackgrounds,obj)
+    obj.BackgroundColor3=currentTheme
+end
+
+local function registerText(obj)
+    table.insert(accentTexts,obj)
+    obj.TextColor3=currentTheme
+end
+
+local function makeLabel(parent,text,size,pos,font,color)
+    return create("TextLabel",{
+        Size=size,
+        Position=pos,
+        BackgroundTransparency=1,
+        Text=text,
+        TextColor3=color or WHITE,
+        TextSize=13,
+        Font=font or Enum.Font.Gotham,
+        TextXAlignment=Enum.TextXAlignment.Left,
+        TextWrapped=true
+    },parent)
+end
+
+-- SISTEMA DE ARRASTE TOUCH + MOUSE
+local function makeDraggable(object,handle)
+    handle = handle or object
+    local dragging = false
+    local dragStart
+    local startPosition
+    local dragInput
+
+    local changedConnection
+    local endedConnection
+    local handleChangedConnection
+
+    handle.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPosition = object.Position
+
+            if input.UserInputType == Enum.UserInputType.Touch then
+                dragInput = input
+            end
+        end
+    end)
+
+    handle.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch then
+            dragInput = input
+        end
+    end)
+
+    changedConnection = UIS.InputChanged:Connect(function(input)
+        if not dragging then return end
+        local validInput = false
+
+        if input.UserInputType == Enum.UserInputType.MouseMovement then
+            validInput = true
+        elseif input.UserInputType == Enum.UserInputType.Touch then
+            validInput = (input == dragInput)
+        end
+
+        if validInput then
+            local delta = input.Position - dragStart
+            object.Position = UDim2.new(
+                startPosition.X.Scale,
+                startPosition.X.Offset + delta.X,
+                startPosition.Y.Scale,
+                startPosition.Y.Offset + delta.Y
+            )
+        end
+    end)
+
+    endedConnection = UIS.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input == dragInput then
+            dragging = false
+            dragInput = nil
+        end
+    end)
+
+    return function()
+        if changedConnection then
+            changedConnection:Disconnect()
+        end
+        if endedConnection then
+            endedConnection:Disconnect()
+        end
+        if handleChangedConnection then
+            handleChangedConnection:Disconnect()
+        end
+    end
+end
+
+-- MOVIMENTO
+local function getHumanoid()
+    local character = player.Character
+    return character and character:FindFirstChildOfClass("Humanoid")
+end
+
+local function applySpeed()
+    local humanoid = getHumanoid()
+    if humanoid then
+        humanoid.WalkSpeed = speedValue
+    end
+end
+
+local function applySuperJump(humanoid)
+    if not humanoid then return end
+
+    if not originalJumpSettings[humanoid] then
+        originalJumpSettings[humanoid] = {
+            useJumpPower=humanoid.UseJumpPower,
+            jumpPower=humanoid.JumpPower,
+            jumpHeight=humanoid.JumpHeight
+        }
+    end
+
+    local original = originalJumpSettings[humanoid]
+
+    if superJumpEnabled then
+        humanoid.UseJumpPower = true
+        humanoid.JumpPower = SUPER_JUMP_POWER
+    else
+        humanoid.UseJumpPower = original.useJumpPower
+        humanoid.JumpPower = original.jumpPower
+        humanoid.JumpHeight = original.jumpHeight
+    end
+end
+
+local characterConnection = player.CharacterAdded:Connect(function(character)
+    local humanoid = character:WaitForChild("Humanoid",10)
+    if humanoid then
+        task.wait(0.2)
+        applySpeed()
+        applySuperJump(humanoid)
+    end
+end)
+
+-- JANELA PRINCIPAL
+local camera = workspace.CurrentCamera
+local viewport = camera and camera.ViewportSize or Vector2.new(800,600)
+local windowWidth = math.min(620,viewport.X-20)
+
+local main = create("Frame",{
+    Name="Main",
+    Size=UDim2.new(0,windowWidth,0,390),
+    Position=UDim2.new(0.5,-windowWidth/2,0.5,-195),
+    BackgroundColor3=BG,
+    BorderSizePixel=0,
+    Active=true
+},gui)
+
+round(main,12)
+registerStroke(main)
+
+-- CABEÇALHO
+local header = create("Frame",{
+    Size=UDim2.new(1,0,0,55),
+    BackgroundColor3=PANEL,
+    BorderSizePixel=0
+},main)
+
+round(header,12)
+
+local logo = makeLabel(
+    header,"VENOX",
+    UDim2.new(0,160,0,35),
+    UDim2.new(0,18,0,10),
+    Enum.Font.GothamBold,currentTheme
+)
+
+logo.TextSize=22
+registerText(logo)
+
+local subtitle = makeLabel(
+    header,"CONTROL CENTER V3.3",
+    UDim2.new(0,200,0,20),
+    UDim2.new(0,120,0,18),
+    Enum.Font.Gotham,MUTED
+)
+
+subtitle.TextSize=10
+
+local statusLabel = makeLabel(
+    header,"ONLINE",
+    UDim2.new(0,75,0,20),
+    UDim2.new(1,-130,0,18),
+    Enum.Font.GothamBold,MUTED
+)
+
+statusLabel.TextSize=9
+statusLabel.TextXAlignment=Enum.TextXAlignment.Right
+
+local function setStatus(message)
+    statusLabel.Text=message
+end
+
+-- BOTÃO FECHAR
+local closeButton = create("TextButton",{
+    Size=UDim2.new(0,35,0,30),
+    Position=UDim2.new(1,-48,0,12),
+    BackgroundColor3=SOFT,
+    Text="X",
+    TextColor3=WHITE,
+    TextSize=14,
+    Font=Enum.Font.GothamBold,
+    BorderSizePixel=0
+},header)
+
+round(closeButton,7)
+
+-- BOTÃO AMENIZAR
+local minimizeButton = create("TextButton",{
+    Size=UDim2.new(0,35,0,30),
+    Position=UDim2.new(1,-90,0,12),
+    BackgroundColor3=SOFT,
+    Text="-",
+    TextColor3=WHITE,
+    TextSize=20,
+    Font=Enum.Font.GothamBold,
+    BorderSizePixel=0
+},header)
+
+round(minimizeButton,7)
+
+-- BOTÃO RESTAURAR
+local restoreButton = create("TextButton",{
+    Name="VENOX_RESTORE",
+    Size=UDim2.new(0,95,0,40),
+    Position=UDim2.new(1,-110,1,-65),
+    BackgroundColor3=currentTheme,
+    Text="VENOX +",
+    TextColor3=Color3.new(1,1,1),
+    TextSize=13,
+    Font=Enum.Font.GothamBold,
+    BorderSizePixel=0,
+    Visible=false,
+    Active=true
+},gui)
+
+round(restoreButton,10)
+registerBackground(restoreButton)
+
+minimizeButton.MouseButton1Click:Connect(function()
+    main.Visible=false
+    restoreButton.Visible=true
+end)
+
+restoreButton.MouseButton1Click:Connect(function()
+    main.Visible=true
+    restoreButton.Visible=false
+end)
+
+-- MENU LATERAL
+local sidebar = create("Frame",{
+    Size=UDim2.new(0,145,1,-65),
+    Position=UDim2.new(0,0,0,60),
+    BackgroundColor3=PANEL,
+    BorderSizePixel=0
+},main)
+
+makeLabel(
+    sidebar,"MENU PRINCIPAL",
+    UDim2.new(1,-20,0,25),
+    UDim2.new(0,12,0,12),
+    Enum.Font.GothamBold,MUTED
+).TextSize=10
+
+-- CONTEÚDO
+local content = create("Frame",{
+    Size=UDim2.new(1,-160,1,-70),
+    Position=UDim2.new(0,153,0,62),
+    BackgroundTransparency=1,
+    BorderSizePixel=0
+},main)
+
+-- PÁGINAS
+local pages = {}
+
+local function createPage(name)
+    local page = create("ScrollingFrame",{
+        Name=name,
+        Size=UDim2.new(1,0,1,0),
+        BackgroundTransparency=1,
+        BorderSizePixel=0,
+        ScrollBarThickness=4,
+        ScrollBarImageColor3=currentTheme,
+        CanvasSize=UDim2.new(0,0,0,0),
+        AutomaticCanvasSize=Enum.AutomaticSize.Y,
+        Visible=false
+    },content)
+
+    create("UIListLayout",{
+        Padding=UDim.new(0,10),
+        SortOrder=Enum.SortOrder.LayoutOrder
+    },page)
+
+    create("UIPadding",{
+        PaddingTop=UDim.new(0,8),
+        PaddingLeft=UDim.new(0,8),
+        PaddingRight=UDim.new(0,8),
+        PaddingBottom=UDim.new(0,12)
+    },page)
+
+    pages[name]=page
+    return page
+end
+
+local homePage = createPage("INICIO")
+local biomePage = createPage("BIOMAS")
+local movementPage = createPage("MOVIMENTO")
+local themePage = createPage("TEMAS")
+
+-- NAVEGAÇÃO
+local menuButtons = {}
+
+local sectionNames = {
+    "INICIO",
+    "BIOMAS",
+    "MOVIMENTO",
+    "TEMAS"
+}
+
+local currentPage = "INICIO"
+
+local function showPage(name)
+    currentPage=name
+
+    for pageName,page in pairs(pages) do
+        page.Visible=(pageName==name)
+    end
+
+    for buttonName,button in pairs(menuButtons) do
+        if buttonName==name then
+            button.BackgroundColor3=currentTheme
+            button.TextColor3=Color3.new(1,1,1)
+        else
+            button.BackgroundColor3=SOFT
+            button.TextColor3=WHITE
+        end
+    end
+end
+
+local function focusSection(index)
+    local name = sectionNames[index]
+    if name then
+        showPage(name)
+    end
+end
+
+for index,name in ipairs(sectionNames) do
+    local button = create("TextButton",{
+        Name=name,
+        Size=UDim2.new(1,-18,0,38),
+        Position=UDim2.new(0,9,0,45+(index-1)*46),
+        BackgroundColor3=SOFT,
+        Text=name,
+        TextColor3=WHITE,
+        TextSize=11,
+        Font=Enum.Font.GothamBold,
+        BorderSizePixel=0
+    },sidebar)
+
+    round(button,7)
+    menuButtons[name]=button
+
+    button.MouseButton1Click:Connect(function()
+        showPage(name)
+    end)
+end
+
+-- CARTÕES
+local function makeCard(parent,title,height)
+    local card = create("Frame",{
+        Size=UDim2.new(1,0,0,height or 100),
+        BackgroundColor3=CARD,
+        BorderSizePixel=0
+    },parent)
+
+    round(card,9)
+    registerStroke(card)
+
+    makeLabel(
+        card,title,
+        UDim2.new(1,-20,0,25),
+        UDim2.new(0,12,0,8),
+        Enum.Font.GothamBold,WHITE
+    )
+
+    return card
+end
+
+local function makeActionButton(parent,text,position,size)
+    local button = create("TextButton",{
+        Size=size or UDim2.new(0,150,0,35),
+        Position=position or UDim2.new(0,12,0,42),
+        BackgroundColor3=currentTheme,
+        Text=text,
+        TextColor3=Color3.new(1,1,1),
+        TextSize=12,
+        Font=Enum.Font.GothamBold,
+        BorderSizePixel=0,
+        AutoButtonColor=true
+    },parent)
+
+    round(button,7)
+    registerBackground(button)
+
+    return button
+end
+
+-- INÍCIO
+local homeCard = makeCard(homePage,"PAINEL VENOX",115)
+
+makeLabel(
+    homeCard,"Bem-vindo ao VENOX V3.3",
+    UDim2.new(1,-25,0,25),
+    UDim2.new(0,12,0,40),
+    Enum.Font.GothamBold,WHITE
+)
+
+makeLabel(
+    homeCard,"Use o menu lateral para acessar cada função.",
+    UDim2.new(1,-25,0,25),
+    UDim2.new(0,12,0,68),
+    Enum.Font.Gotham,MUTED
+)
+
+-- BIOMAS
+local biomeCard = makeCard(biomePage,"TELEPORTE - 20 BIOMAS",65)
+
+makeLabel(
+    biomeCard,"Selecione um destino abaixo.",
+    UDim2.new(1,-25,0,20),
+    UDim2.new(0,12,0,37),
+    Enum.Font.Gotham,MUTED
+).TextSize=11
+
+local safeCard = makeCard(biomePage,"ZONA SEGURA",90)
+
+local safeButton = makeActionButton(
+    safeCard,"IR PARA ZONA SEGURA",
+    UDim2.new(0,12,0,42),
+    UDim2.new(1,-24,0,35)
+)
+
+local function teleportTo(position)
+    local character = player.Character
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+
+    if root then
+        root.CFrame=CFrame.new(position)
+        setStatus("TELEPORTE SOLICITADO")
+    else
+        setStatus("PERSONAGEM NÃO ENCONTRADO")
+    end
+end
+
+safeButton.MouseButton1Click:Connect(function()
+    teleportTo(safeZone)
+end)
+
+for _,biome in ipairs(biomes) do
+    local card = makeCard(biomePage,biome.name,65)
+
+    local button = makeActionButton(
+        card,"TELEPORTAR",
+        UDim2.new(1,-125,0,17),
+        UDim2.new(0,110,0,32)
+    )
+
+    button.MouseButton1Click:Connect(function()
+        teleportTo(biome.pos)
+    end)
+end
+
+-- MOVIMENTO
+-- CONTROLE DE VELOCIDADE DESLIZANTE
+local speedCard = makeCard(
+    movementPage,
+    "CONTROLE DE VELOCIDADE",
+    145
+)
+
+local speedLabel = makeLabel(
+    speedCard,
+    "VELOCIDADE: "..speedValue,
+    UDim2.new(1,-25,0,25),
+    UDim2.new(0,12,0,38),
+    Enum.Font.GothamBold,
+    WHITE
+)
+
+-- BARRA
+local speedTrack = create("Frame",{
+    Size=UDim2.new(1,-30,0,8),
+    Position=UDim2.new(0,15,0,82),
+    BackgroundColor3=SOFT,
+    BorderSizePixel=0,
+    Active=true
+},speedCard)
+
+round(speedTrack,10)
+
+local speedFill = create("Frame",{
+    Size=UDim2.new(speedValue/1000,0,1,0),
+    BackgroundColor3=currentTheme,
+    BorderSizePixel=0
+},speedTrack)
+
+round(speedFill,10)
+registerBackground(speedFill)
+
+local speedKnob = create("TextButton",{
+    Size=UDim2.new(0,20,0,20),
+    Position=UDim2.new(speedValue/1000,-10,0.5,-10),
+    BackgroundColor3=currentTheme,
+    Text="",
+    BorderSizePixel=0,
+    AutoButtonColor=false,
+    ZIndex=5
+},speedTrack)
+
+round(speedKnob,20)
+registerBackground(speedKnob)
+local function updateSpeed(value)
+    speedValue=math.clamp(math.floor(value+0.5),0,1000)
+
+    speedLabel.Text="VELOCIDADE: "..speedValue
+
+    local ratio=speedValue/1000
+
+    speedFill.Size=UDim2.new(ratio,0,1,0)
+    speedKnob.Position=UDim2.new(ratio,-10,0.5,-10)
+
+    applySpeed()
+    saveConfig()
+end
+
+-- ARRASTE DA BARRA
+local sliderDragging=false
+local sliderInput=nil
+
+local function moveSlider(input)
+    local relativeX =
+        input.Position.X-speedTrack.AbsolutePosition.X
+
+    local ratio=math.clamp(
+        relativeX/speedTrack.AbsoluteSize.X,
+        0,
+        1
+    )
+
+    updateSpeed(ratio*1000)
+end
+
+local function startSlider(input)
+    if input.UserInputType==Enum.UserInputType.MouseButton1
+    or input.UserInputType==Enum.UserInputType.Touch then
+        sliderDragging=true
+        sliderInput=input
+        moveSlider(input)
+    end
+end
+
+speedTrack.InputBegan:Connect(startSlider)
+speedKnob.InputBegan:Connect(startSlider)
+
+local sliderChangedConnection = UIS.InputChanged:Connect(function(input)
+    if not sliderDragging then return end
+
+    if sliderInput.UserInputType==Enum.UserInputType.MouseButton1 then
+        if input.UserInputType==Enum.UserInputType.MouseMovement then
+            moveSlider(input)
+        end
+    elseif input==sliderInput then
+        moveSlider(input)
+    end
+end)
+
+local sliderEndedConnection = UIS.InputEnded:Connect(function(input)
+    if sliderInput and (
+        input==sliderInput
+        or input.UserInputType==Enum.UserInputType.MouseButton1
+    ) then
+        sliderDragging=false
+        sliderInput=nil
+    end
+end)
+
+-- VELOCIDADE PADRÃO
+local resetSpeed = makeActionButton(
+    speedCard,
+    "PADRÃO",
+    UDim2.new(0,12,0,105),
+    UDim2.new(1,-24,0,30)
+)
+
+resetSpeed.MouseButton1Click:Connect(function()
+    updateSpeed(16)
+end)
+
+-- SUPER JUMP
+local jumpCard = makeCard(movementPage,"SUPER JUMP",105)
+
+local jumpButton = makeActionButton(
+    jumpCard,"SUPER JUMP: DESLIGADO",
+    UDim2.new(0,12,0,48),
+    UDim2.new(1,-24,0,38)
+)
+
+jumpButton.MouseButton1Click:Connect(function()
+    superJumpEnabled=not superJumpEnabled
+
+    if superJumpEnabled then
+        jumpButton.Text="SUPER JUMP: LIGADO"
+    else
+        jumpButton.Text="SUPER JUMP: DESLIGADO"
+    end
+
+    applySuperJump(getHumanoid())
+    saveConfig()
+end)
+
+-- TEMAS
+local themeCard = makeCard(
+    themePage,
+    "PERSONALIZAR INTERFACE",
+    65
+)
+
+makeLabel(
+    themeCard,"Escolha uma cor para todo o painel.",
+    UDim2.new(1,-20,0,20),
+    UDim2.new(0,12,0,35),
+    Enum.Font.Gotham,MUTED
+)
+
+local themeNames = {
+    "Vermelho",
+    "Azul",
+    "Verde",
+    "Roxo",
+    "Laranja"
+}
+
+local fpsStroke
+local pingStroke
+
+local function applyTheme()
+    for _,stroke in ipairs(accentStrokes) do
+        if stroke and stroke.Parent then
+            stroke.Color=currentTheme
+        end
+    end
+
+    for _,object in ipairs(accentBackgrounds) do
+        if object and object.Parent then
+            object.BackgroundColor3=currentTheme
+        end
+    end
+
+    for _,object in ipairs(accentTexts) do
+        if object and object.Parent then
+            object.TextColor3=currentTheme
+        end
+    end
+
+    for _,page in pairs(pages) do
+        page.ScrollBarImageColor3=currentTheme
+    end
+
+    if fpsStroke then
+        fpsStroke.Color=currentTheme
+    end
+
+    if pingStroke then
+        pingStroke.Color=currentTheme
+    end
+
+    showPage(currentPage)
+end
+
+for _,name in ipairs(themeNames) do
+    local button = create("TextButton",{
+        Size=UDim2.new(1,-24,0,38),
+        BackgroundColor3=themes[name],
+        Text=name,
+        TextColor3=Color3.new(1,1,1),
+        TextSize=12,
+        Font=Enum.Font.GothamBold,
+        BorderSizePixel=0
+    },themePage)
+
+    round(button,7)
+
+    button.MouseButton1Click:Connect(function()
+        currentTheme=themes[name]
+        selectedThemeName=name
+
+        applyTheme()
+        saveConfig()
+        setStatus("TEMA "..string.upper(name))
+    end)
+end
+
+-- FPS INDEPENDENTE
+local fpsPanel = create("Frame",{
+    Name="VENOX_FPS",
+    Size=UDim2.new(0,105,0,32),
+    Position=UDim2.new(0,20,0,100),
+    BackgroundColor3=Color3.fromRGB(25,25,30),
+    BackgroundTransparency=0.12,
+    BorderSizePixel=0,
+    Active=true,
+    Visible=true,
+    ZIndex=100
+},gui)
+
+round(fpsPanel,8)
+fpsStroke = registerStroke(fpsPanel)
+fpsStroke.Thickness=1.5
+
+local fpsTitle = makeLabel(
+    fpsPanel,"FPS",
+    UDim2.new(0,35,1,0),
+    UDim2.new(0,8,0,0),
+    Enum.Font.GothamBold,MUTED
+)
+
+fpsTitle.TextSize=10
+fpsTitle.ZIndex=102
+fpsTitle.TextYAlignment=Enum.TextYAlignment.Center
+fpsTitle.TextWrapped=false
+
+local fpsValueLabel = makeLabel(
+    fpsPanel,"--",
+    UDim2.new(0,48,1,0),
+    UDim2.new(1,-56,0,0),
+    Enum.Font.GothamBold,WHITE
+)
+
+fpsValueLabel.TextSize=14
+fpsValueLabel.TextXAlignment=Enum.TextXAlignment.Right
+fpsValueLabel.TextYAlignment=Enum.TextYAlignment.Center
+fpsValueLabel.TextWrapped=false
+fpsValueLabel.ZIndex=102
+
+local fpsDragHandle = create("TextButton",{
+    Name="FPS_DRAG_HANDLE",
+    Size=UDim2.new(1,0,1,0),
+    Position=UDim2.new(0,0,0,0),
+    BackgroundTransparency=1,
+    Text="",
+    TextTransparency=1,
+    AutoButtonColor=false,
+    ZIndex=101,
+    Active=true
+},fpsPanel)
+
+makeDraggable(fpsPanel,fpsDragHandle)
+
+local fpsFrames=0
+local fpsElapsed=0
+
+local fpsConnection = RunService.Heartbeat:Connect(function(dt)
+    fpsFrames=fpsFrames+1
+    fpsElapsed=fpsElapsed+dt
+
+    if fpsElapsed>=1 then
+        local fps=math.floor(fpsFrames/fpsElapsed+0.5)
+        fpsValueLabel.Text=tostring(fps)
+        fpsFrames=0
+        fpsElapsed=0
+    end
+end)
+
+-- PAINEL DE PING INDEPENDENTE
+local pingPanel = create("Frame",{
+    Name="VENOX_PING",
+    Size=UDim2.new(0,105,0,32),
+    Position=UDim2.new(0,20,0,140),
+    BackgroundColor3=Color3.fromRGB(25,25,30),
+    BackgroundTransparency=0.12,
+    BorderSizePixel=0,
+    Active=true,
+    Visible=true,
+    ZIndex=100
+},gui)
+
+round(pingPanel,8)
+pingStroke = registerStroke(pingPanel)
+pingStroke.Thickness=1.5
+
+local pingTitle = makeLabel(
+    pingPanel,"PING",
+    UDim2.new(0,38,1,0),
+    UDim2.new(0,8,0,0),
+    Enum.Font.GothamBold,MUTED
+)
+
+pingTitle.TextSize=10
+pingTitle.ZIndex=102
+pingTitle.TextYAlignment=Enum.TextYAlignment.Center
+pingTitle.TextWrapped=false
+
+local pingValueLabel = makeLabel(
+    pingPanel,"-- ms",
+    UDim2.new(0,52,1,0),
+    UDim2.new(1,-60,0,0),
+    Enum.Font.GothamBold,WHITE
+)
+
+pingValueLabel.TextSize=13
+pingValueLabel.TextXAlignment=Enum.TextXAlignment.Right
+pingValueLabel.TextYAlignment=Enum.TextYAlignment.Center
+pingValueLabel.TextWrapped=false
+pingValueLabel.ZIndex=102
+
+local pingDragHandle = create("TextButton",{
+    Name="PING_DRAG_HANDLE",
+    Size=UDim2.new(1,0,1,0),
+    Position=UDim2.new(0,0,0,0),
+    BackgroundTransparency=1,
+    Text="",
+    TextTransparency=1,
+    AutoButtonColor=false,
+    ZIndex=101,
+    Active=true
+},pingPanel)
+
+makeDraggable(pingPanel,pingDragHandle)
+
+local function updatePing()
+    local ok, value = pcall(function()
+        local item = Stats.Network.ServerStatsItem["Data Ping"]
+        return item:GetValueString()
+    end)
+
+    if ok and value then
+        local digits = tostring(value):match("[%d%.]+")
+        if digits then
+            pingValueLabel.Text =
+                tostring(math.floor(tonumber(digits) + 0.5)) .. " ms"
+        else
+            pingValueLabel.Text = tostring(value)
+        end
+    else
+        pingValueLabel.Text = "-- ms"
+    end
+end
+
+task.spawn(function()
+    while gui.Parent do
+        updatePing()
+        task.wait(1)
+    end
+end)
+
+-- APLICA AS CONFIGURACOES CARREGADAS
+task.defer(applySpeed)
+
+if superJumpEnabled then
+    task.defer(function()
+        applySuperJump(getHumanoid())
+    end)
+end
+
+if configSaveAvailable then
+    task.delay(1, function()
+        setStatus("CONFIGURACOES AUTOMATICAS ATIVAS")
+    end)
+else
+    task.delay(1, function()
+        setStatus("DELTA SEM SUPORTE A SALVAMENTO")
+    end)
+end
