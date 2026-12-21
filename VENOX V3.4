@@ -262,12 +262,32 @@ local function getHumanoid()
     return character and character:FindFirstChildOfClass("Humanoid")
 end
 
+local speedConnection
+
 local function applySpeed()
     local humanoid = getHumanoid()
+
     if humanoid then
         humanoid.WalkSpeed = speedValue
     end
+
+    if not speedConnection then
+        speedConnection = game:GetService("RunService").Heartbeat:Connect(function()
+            local hum = getHumanoid()
+
+            if hum and hum.WalkSpeed ~= speedValue then
+                hum.WalkSpeed = speedValue
+            end
+        end)
+    end
 end
+
+gui.Destroying:Connect(function()
+    if speedConnection then
+        speedConnection:Disconnect()
+        speedConnection = nil
+    end
+end)
 
 local function applySuperJump(humanoid)
     if not humanoid then return end
