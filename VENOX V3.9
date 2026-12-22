@@ -971,9 +971,10 @@ local function esp_update()
     local cam = workspace.CurrentCamera
     if not cam then return end
 
+    local guiInset = game:GetService("GuiService"):GetGuiInset()
     local vp = cam.ViewportSize
     local originX = vp.X / 2
-    local originY = vp.Y - 2
+    local originY = vp.Y + guiInset.Y - 2
 
     for _, plr in pairs(Players:GetPlayers()) do
         if not esp_is_enemy(plr) then
@@ -998,21 +999,25 @@ local function esp_update()
         local screenPos, onScreen = cam:WorldToViewportPoint(root.Position)
         if not onScreen then esp_hide(d) continue end
 
-        -- LINHA: do centro-inferior da tela até o root do alvo
+        -- compensa o GuiInset no Y (o Drawing usa viewport sem inset)
+        local px = screenPos.X
+        local py = screenPos.Y + guiInset.Y
+
+        -- LINHA: base da tela -> root do alvo
         if espConfig.showLine then
             d.line.From = Vector2.new(originX, originY)
-            d.line.To = Vector2.new(screenPos.X, screenPos.Y)
+            d.line.To = Vector2.new(px, py)
             d.line.Color = espConfig.lineColor
             d.line.Visible = true
         else
             d.line.Visible = false
         end
 
-        -- BOX opcional (usando root com altura fixa estimada)
+        -- BOX opcional
         local boxH = math.clamp(1200 / dist, 20, 120)
         local boxW = boxH * 0.55
-        local boxX = screenPos.X - boxW / 2
-        local boxY = screenPos.Y - boxH * 0.5
+        local boxX = px - boxW / 2
+        local boxY = py - boxH * 0.5
 
         if espConfig.showBox then
             d.box.Size = Vector2.new(boxW, boxH)
@@ -1044,7 +1049,7 @@ local function esp_update()
 
         if espConfig.showName then
             d.name.Text = plr.Name
-            d.name.Position = Vector2.new(screenPos.X, boxY - 18)
+            d.name.Position = Vector2.new(px, boxY - 18)
             d.name.Color = espConfig.nameColor
             d.name.Visible = true
         else
@@ -1053,7 +1058,7 @@ local function esp_update()
 
         if espConfig.showDist then
             d.dist.Text = string.format("%d studs", math.floor(dist))
-            d.dist.Position = Vector2.new(screenPos.X, boxY + boxH + 4)
+            d.dist.Position = Vector2.new(px, boxY + boxH + 4)
             d.dist.Color = espConfig.distColor
             d.dist.Visible = true
         else
