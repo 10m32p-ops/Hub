@@ -377,6 +377,102 @@ local main = create("Frame",{
 round(main,12)
 registerStroke(main)
 
+-- =====================================
+-- VENOX UI SCALE - DRAG HANDLE
+-- =====================================
+
+local mainScale = create("UIScale", {
+    Name = "VENOX_UIScale",
+    Scale = uiScaleValue
+}, main)
+
+local scaleHandle = create("TextButton", {
+    Name = "VENOX_ScaleHandle",
+    Size = UDim2.new(0, 30, 0, 30),
+    AnchorPoint = Vector2.new(1, 1),
+    Position = UDim2.new(1, -8, 1, -8),
+    BackgroundColor3 = currentTheme,
+    Text = "⌕",
+    TextColor3 = WHITE,
+    TextSize = 23,
+    Font = Enum.Font.GothamBold,
+    BorderSizePixel = 0,
+    AutoButtonColor = false,
+    Active = true,
+    ZIndex = 50
+}, main)
+
+round(scaleHandle, 15)
+registerStroke(scaleHandle)
+
+-- CONTROLE DE ARRASTE
+local scaleDragging = false
+local scaleStartPosition
+local scaleStartValue
+local scaleDragInput
+
+local function updateScale(input)
+    local delta = input.Position - scaleStartPosition
+
+    local movement = (delta.X + delta.Y) / 700
+
+    uiScaleValue = math.clamp(
+        scaleStartValue + movement,
+        0.65,
+        1.35
+    )
+
+    mainScale.Scale = uiScaleValue
+end
+
+scaleHandle.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.Touch
+    or input.UserInputType == Enum.UserInputType.MouseButton1 then
+
+        scaleDragging = true
+        scaleStartPosition = input.Position
+        scaleStartValue = uiScaleValue
+
+        if input.UserInputType == Enum.UserInputType.Touch then
+            scaleDragInput = input
+        end
+    end
+end)
+
+scaleHandle.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.Touch
+    or input.UserInputType == Enum.UserInputType.MouseMovement then
+        scaleDragInput = input
+    end
+end)
+
+local scaleChangedConnection = UIS.InputChanged:Connect(function(input)
+    if not scaleDragging then return end
+
+    if input.UserInputType == Enum.UserInputType.MouseMovement
+    or input == scaleDragInput then
+        updateScale(input)
+    end
+end)
+
+local scaleEndedConnection = UIS.InputEnded:Connect(function(input)
+    if not scaleDragging then return end
+
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+    or input == scaleDragInput then
+
+        scaleDragging = false
+        scaleDragInput = nil
+
+        saveConfig()
+    end
+end)
+
+gui.Destroying:Connect(function()
+    scaleChangedConnection:Disconnect()
+    scaleEndedConnection:Disconnect()
+end)
+
 -- CABEÇALHO
 local header = create("Frame",{
     Size=UDim2.new(1,0,0,55),
