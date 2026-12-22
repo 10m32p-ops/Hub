@@ -725,6 +725,7 @@ local biomePage = createPage("BIOMAS")
 local movementPage = createPage("MOVIMENTO")
 local themePage = createPage("TEMAS")
 local systemPage = createPage("SISTEMA")
+local espPage = createPage("ESP")
 
 -- NAVEGAÇÃO
 local menuButtons = {}
@@ -734,7 +735,8 @@ local sectionNames = {
     "BIOMAS",
     "MOVIMENTO",
     "TEMAS",
-    "SISTEMA"
+    "SISTEMA",
+    "ESP"
 }
 
 local currentPage = "INICIO"
@@ -1717,3 +1719,464 @@ else
         setStatus("DELTA SEM SUPORTE A SALVAMENTO")
     end)
 end
+-- ============ ESP CONFIG ============
+local espConfig = {
+    enabled = loadedConfig.espEnabled == true,
+    teamCheck = loadedConfig.espTeamCheck ~= false,
+    maxDist = math.clamp(tonumber(loadedConfig.espMaxDist) or 500, 50, 1500),
+    showBox = loadedConfig.espShowBox ~= false,
+    showHealth = loadedConfig.espShowHealth ~= false,
+    showName = loadedConfig.espShowName ~= false,
+    showDist = loadedConfig.espShowDist ~= false,
+    boxColor = Color3.fromRGB(255, 60, 60),
+    healthColor = Color3.fromRGB(60, 255, 60),
+    nameColor = Color3.fromRGB(255, 255, 255),
+    distColor = Color3.fromRGB(200, 200, 200),
+}
+
+-- estende saveConfig pra persistir os campos do ESP
+do
+    saveConfig = function()
+        if not configSaveAvailable then return end
+        if configSaveQueued then return end
+        configSaveQueued = true
+        task.delay(0.6, function()
+            configSaveQueued = false
+            local data = {
+                speed = speedValue,
+                superJump = superJumpEnabled,
+                jumpPower = jumpPowerValue,
+                saturation = saturation,
+                brightness = brightness,
+                optimizerMode = optimizerMode,
+                lowGraphics = lowGraphics,
+                hideGameUI = hideGameUI,
+                backgroundChoice = backgroundChoice,
+                uiScale = uiScaleValue,
+                espEnabled = espConfig.enabled,
+                espTeamCheck = espConfig.teamCheck,
+                espMaxDist = espConfig.maxDist,
+                espShowBox = espConfig.showBox,
+                espShowHealth = espConfig.showHealth,
+                espShowName = espConfig.showName,
+                espShowDist = espConfig.showDist,
+            }
+            local ok, encoded = pcall(function()
+                return HttpService:JSONEncode(data)
+            end)
+            if ok then pcall(writefile, CONFIG_FILE, encoded) end
+        end)
+    end
+end
+
+-- ============ ESP STATE ============
+local espData = {}
+local espConn = nil
+
+local function esp_get_root(plr)
+    local char = plr.Character
+    if not char then return nil end
+    local root = char:FindFirstChild("HumanoidRootPart")
+    if not root then return nil end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hum or hum.Health <= 0 then return nil end
+    return root, hum
+end
+
+local function esp_is_enemy(plr)
+    if plr == player then return false end
+    if not espConfig.teamCheck then return true end
+    if player.Team == nil or plr.Team == nil then return true end
+    return plr.Team ~= player.Team
+end
+
+local function esp_create(plr)
+    if espData[plr] then return espData[plr] end
+    local d = {}
+
+    d.box = Drawing.new("Square")
+    d.box.Thickness = 1.5
+    d.box.Filled = false
+    d.box.Transparency = 1
+    d.box.Color = espConfig.boxColor
+    d.box.Visible = false
+
+    d.healthBg = Drawing.new("Square")
+    d.healthBg.Thickness = 1
+    d.healthBg.Filled = true
+    d.healthBg.Transparency = 1
+    d.healthBg.Color = Color3.fromRGB(40, 40, 40)
+    d.healthBg.Visible = false
+
+    d.healthFill = Drawing.new("Square")
+    d.healthFill.Thickness = 1
+    d.healthFill.Filled = true
+    d.healthFill.Transparency = 1
+    d.healthFill.Color = espConfig.healthColor
+    d.healthFill.Visible = false
+
+    d.name = Drawing.new("Text")
+    d.name.Size = 14
+    d.name.Center = true
+    d.name.Outline = true
+    d.name.OutlineColor = Color3.fromRGB(0, 0, 0)
+    d.name.Color = espConfig.nameColor
+    d.name.Visible = false
+
+    d.dist = Drawing.new("Text")
+    d.dist.Size = 12
+    d.dist.Center = true
+    d.dist.Outline = true
+    d.dist.OutlineColor = Color3.fromRGB(0, 0, 0)
+    d.dist.Color = espConfig.distColor
+    d.dist.Visible = false
+
+    espData[plr] = d
+    return d
+end
+
+local function esp_remove(plr)
+    local d = espData[plr]
+    if not d then return end
+    for _, obj in pairs(d) do
+        if typeof(obj) == "Instance" and obj.Remove then
+            obj:Remove()
+        end
+    end
+    espData[plr] = nil
+end
+
+local function esp_hide(d)
+    for _, obj in pairs(d) do
+        if obj.Visible ~= nil then obj.Visible = false end
+    end
+end
+
+local function esp_update()
+    if not espConfig.enabled then
+        for _, d in pairs(espData) do esp_hide(d) end
+        return
+    end
+
+    local localRoot = nil
+    if player.Character then
+        localRoot = player.Character:FindFirstChild("HumanoidRootPart")
+    end
+    local cam = workspace.CurrentCamera
+    if not cam then return end
+
+    for _, plr in pairs(Players:GetPlayers()) do
+        if not esp_is_enemy(plr) then
+            local d = espData[plr]
+            if d then esp_hide(d) end
+            continue
+        end
+
+        local root, hum = esp_get_root(plr)
+        if not root or not hum then
+            local d = espData[plr]
+            if d then esp_hide(d) end
+            continue
+        end
+
+        local d = esp_create(plr)
+
+        local dist = 0
+        if localRoot then
+            dist = (root.Position - localRoot.Position).Magnitude
+        end
+        if dist > espConfig.maxDist then
+            esp_hide(d)
+            continue
+        end
+
+        local screenPos, onScreen = cam:WorldToViewportPoint(root.Position)
+        if not onScreen then
+            esp_hide(d)
+            continue
+        end
+
+        local boxH = math.clamp(1200 / dist, 20, 120)
+        local boxW = boxH * 0.6
+        local boxX = screenPos.X - boxW / 2
+        local boxY = screenPos.Y - boxH / 2
+
+        if espConfig.showBox then
+            d.box.Size = Vector2.new(boxW, boxH)
+            d.box.Position = Vector2.new(boxX, boxY)
+            d.box.Color = espConfig.boxColor
+            d.box.Visible = true
+        else
+            d.box.Visible = false
+        end
+
+        if espConfig.showHealth then
+            local pct = math.clamp(hum.Health / hum.MaxHealth, 0, 1)
+            local bw = 4
+            local bx = boxX - bw - 3
+            local by = boxY
+            d.healthBg.Size = Vector2.new(bw, boxH)
+            d.healthBg.Position = Vector2.new(bx, by)
+            d.healthBg.Visible = true
+
+            local fillH = boxH * pct
+            d.healthFill.Size = Vector2.new(bw, fillH)
+            d.healthFill.Position = Vector2.new(bx, by + (boxH - fillH))
+            d.healthFill.Color = espConfig.healthColor
+            d.healthFill.Visible = true
+        else
+            d.healthBg.Visible = false
+            d.healthFill.Visible = false
+        end
+
+        if espConfig.showName then
+            d.name.Text = plr.Name
+            d.name.Position = Vector2.new(screenPos.X, boxY - 18)
+            d.name.Color = espConfig.nameColor
+            d.name.Visible = true
+        else
+            d.name.Visible = false
+        end
+
+        if espConfig.showDist then
+            d.dist.Text = string.format("%d studs", math.floor(dist))
+            d.dist.Position = Vector2.new(screenPos.X, boxY + boxH + 4)
+            d.dist.Color = espConfig.distColor
+            d.dist.Visible = true
+        else
+            d.dist.Visible = false
+        end
+    end
+
+    for plr, d in pairs(espData) do
+        if not plr.Parent then
+            esp_remove(plr)
+        end
+    end
+end
+
+local function esp_start()
+    if espConn then return end
+    espConn = RunService.RenderStepped:Connect(function()
+        pcall(esp_update)
+    end)
+end
+
+local function esp_stop()
+    if espConn then
+        espConn:Disconnect()
+        espConn = nil
+    end
+    for _, d in pairs(espData) do esp_hide(d) end
+end
+
+Players.PlayerRemoving:Connect(function(plr)
+    esp_remove(plr)
+end)
+
+-- ============ CARD DO ESP ============
+local espCard = makeCard(espPage, "ESP — VISUALIZAR JOGADORES", 340)
+
+local espMainBtn = makeActionButton(
+    espCard,
+    espConfig.enabled and "ESP: LIGADO" or "ESP: DESLIGADO",
+    UDim2.new(0, 12, 0, 38),
+    UDim2.new(1, -24, 0, 34)
+)
+
+local function esp_refresh_main_btn()
+    if espConfig.enabled then
+        espMainBtn.Text = "ESP: LIGADO"
+        espMainBtn.BackgroundColor3 = Color3.fromRGB(60, 200, 90)
+        esp_start()
+    else
+        espMainBtn.Text = "ESP: DESLIGADO"
+        espMainBtn.BackgroundColor3 = currentTheme
+        esp_stop()
+    end
+end
+
+espMainBtn.MouseButton1Click:Connect(function()
+    espConfig.enabled = not espConfig.enabled
+    esp_refresh_main_btn()
+    saveConfig()
+end)
+
+local toggleRow = create("Frame", {
+    Size = UDim2.new(1, -24, 0, 72),
+    Position = UDim2.new(0, 12, 0, 82),
+    BackgroundTransparency = 1
+}, espCard)
+
+local toggleDefs = {
+    { label = "TEAM",   key = "teamCheck",  col = 0, row = 0 },
+    { label = "BOX",    key = "showBox",    col = 1, row = 0 },
+    { label = "HEALTH", key = "showHealth", col = 0, row = 1 },
+    { label = "NOME",   key = "showName",   col = 1, row = 1 },
+    { label = "DIST",   key = "showDist",   col = 0, row = 2 },
+}
+
+for _, def in ipairs(toggleDefs) do
+    local btn = create("TextButton", {
+        Size = UDim2.new(0.48, 0, 0, 22),
+        Position = UDim2.new(def.col * 0.52, 0, 0, def.row * 24),
+        BackgroundColor3 = SOFT,
+        Text = def.label .. ": " .. (espConfig[def.key] and "ON" or "OFF"),
+        TextColor3 = WHITE,
+        TextSize = 10,
+        Font = Enum.Font.GothamBold,
+        BorderSizePixel = 0,
+        AutoButtonColor = true
+    }, toggleRow)
+    round(btn, 6)
+
+    btn.MouseButton1Click:Connect(function()
+        espConfig[def.key] = not espConfig[def.key]
+        btn.Text = def.label .. ": " .. (espConfig[def.key] and "ON" or "OFF")
+        saveConfig()
+    end)
+end
+
+local espDistLabel = makeLabel(
+    espCard,
+    "DISTANCIA MAXIMA: " .. espConfig.maxDist .. " studs",
+    UDim2.new(1, -24, 0, 22),
+    UDim2.new(0, 12, 0, 164),
+    Enum.Font.GothamBold, WHITE
+)
+espDistLabel.TextSize = 11
+
+local espDistTrack = create("TextButton", {
+    Size = UDim2.new(1, -30, 0, 16),
+    Position = UDim2.new(0, 15, 0, 194),
+    BackgroundColor3 = SOFT,
+    Text = "",
+    BorderSizePixel = 0,
+    AutoButtonColor = false
+}, espCard)
+round(espDistTrack, 10)
+
+local espDistFill = create("Frame", {
+    Size = UDim2.new(espConfig.maxDist / 1500, 0, 1, 0),
+    BackgroundColor3 = currentTheme,
+    BorderSizePixel = 0
+}, espDistTrack)
+round(espDistFill, 10)
+registerBackground(espDistFill)
+
+local espDistActive
+
+local function esp_update_dist(input)
+    local w = espDistTrack.AbsoluteSize.X
+    if w <= 0 then return end
+    local ratio = math.clamp(
+        (input.Position.X - espDistTrack.AbsolutePosition.X) / w, 0, 1
+    )
+    espConfig.maxDist = math.clamp(math.floor(ratio * 1500), 50, 1500)
+    espDistFill.Size = UDim2.new(espConfig.maxDist / 1500, 0, 1, 0)
+    espDistLabel.Text = "DISTANCIA MAXIMA: " .. espConfig.maxDist .. " studs"
+    saveConfig()
+end
+
+espDistTrack.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.Touch
+    or input.UserInputType == Enum.UserInputType.MouseButton1 then
+        espDistActive = input
+        esp_update_dist(input)
+    end
+end)
+
+local espDistChanged = UIS.InputChanged:Connect(function(input)
+    if not espDistActive then return end
+    if input == espDistActive or (
+        espDistActive.UserInputType == Enum.UserInputType.MouseButton1
+        and input.UserInputType == Enum.UserInputType.MouseMovement
+    ) then
+        esp_update_dist(input)
+    end
+end)
+
+local espDistEnded = UIS.InputEnded:Connect(function(input)
+    if input == espDistActive then
+        espDistActive = nil
+    end
+end)
+
+local colorRow = create("Frame", {
+    Size = UDim2.new(1, -24, 0, 30),
+    Position = UDim2.new(0, 12, 0, 222),
+    BackgroundTransparency = 1
+}, espCard)
+
+local colorPresets = {
+    { c = Color3.fromRGB(255, 60, 60) },
+    { c = Color3.fromRGB(60, 220, 255) },
+    { c = Color3.fromRGB(60, 255, 90) },
+}
+
+for i, preset in ipairs(colorPresets) do
+    local swatch = create("TextButton", {
+        Size = UDim2.new(0.32, 0, 1, 0),
+        Position = UDim2.new((i - 1) * 0.34, 0, 0, 0),
+        BackgroundColor3 = preset.c,
+        Text = "",
+        BorderSizePixel = 0,
+        AutoButtonColor = true
+    }, colorRow)
+    round(swatch, 6)
+
+    swatch.MouseButton1Click:Connect(function()
+        espConfig.boxColor = preset.c
+        for _, d in pairs(espData) do
+            d.box.Color = preset.c
+        end
+        saveConfig()
+    end)
+end
+
+local espReset = makeActionButton(
+    espCard,
+    "RESTAURAR PADRAO ESP",
+    UDim2.new(0, 12, 0, 290),
+    UDim2.new(1, -24, 0, 30)
+)
+
+espReset.MouseButton1Click:Connect(function()
+    espConfig.teamCheck = true
+    espConfig.maxDist = 500
+    espConfig.showBox = true
+    espConfig.showHealth = true
+    espConfig.showName = true
+    espConfig.showDist = true
+    espConfig.boxColor = Color3.fromRGB(255, 60, 60)
+
+    for _, def in ipairs(toggleDefs) do
+        local btn = toggleRow:FindFirstChild("ESP_TOGGLE_" .. def.key)
+        if not btn then
+            for _, child in ipairs(toggleRow:GetChildren()) do
+                if child:IsA("TextButton") and child.Text:sub(1, #def.label) == def.label then
+                    btn = child
+                    break
+                end
+            end
+        end
+        if btn then
+            btn.Text = def.label .. ": " .. (espConfig[def.key] and "ON" or "OFF")
+        end
+    end
+
+    espDistLabel.Text = "DISTANCIA MAXIMA: " .. espConfig.maxDist .. " studs"
+    espDistFill.Size = UDim2.new(espConfig.maxDist / 1500, 0, 1, 0)
+
+    if espConfig.enabled then esp_start() end
+    saveConfig()
+    setStatus("ESP RESTAURADO")
+end)
+
+esp_refresh_main_btn()
+
+gui.Destroying:Connect(function()
+    espDistChanged:Disconnect()
+    espDistEnded:Disconnect()
+    esp_stop()
+end)
