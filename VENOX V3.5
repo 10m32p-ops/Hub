@@ -20,7 +20,9 @@ local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local Stats = game:GetService("Stats")
 local HttpService = game:GetService("HttpService")
+local Lighting = game:GetService("Lighting")
 
+local StarterGui = game:GetService("StarterGui")
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
@@ -94,6 +96,12 @@ local function getThemeColor()
 end
 
 local currentTheme = getThemeColor()
+-- VENOX OPTIMIZER CONFIG
+local optimizerMode = loadedConfig.optimizerMode or "Equilibrado"
+local lowGraphics = loadedConfig.lowGraphics == true
+local hideGameUI = loadedConfig.hideGameUI == true
+local backgroundChoice = loadedConfig.backgroundChoice 
+or "Preto"
 
 local function saveConfig()
     if not configSaveAvailable then return end
@@ -102,12 +110,17 @@ local function saveConfig()
     task.delay(0.6, function()
         configSaveQueued = false
         local data = {
-            speed = speedValue,      
-        superJump = superJumpEnabled,
-        jumpPower = jumpPowerValue,
-            saturation = saturation,
-brightness = brightness
-        }
+    speed = speedValue,
+    superJump = superJumpEnabled,
+    jumpPower = jumpPowerValue,
+    saturation = saturation,
+    brightness = brightness,
+
+    optimizerMode = optimizerMode,
+    lowGraphics = lowGraphics,
+    hideGameUI = hideGameUI,
+    backgroundChoice = backgroundChoice
+}
         local ok, encoded = pcall(function()
             return HttpService:JSONEncode(data)
         end)
@@ -584,6 +597,7 @@ local homePage = createPage("INICIO")
 local biomePage = createPage("BIOMAS")
 local movementPage = createPage("MOVIMENTO")
 local themePage = createPage("TEMAS")
+local systemPage = createPage("SISTEMA")
 
 -- NAVEGAÇÃO
 local menuButtons = {}
@@ -593,6 +607,7 @@ local sectionNames = {
     "BIOMAS",
     "MOVIMENTO",
     "TEMAS"
+    "SISTEMA"
 }
 
 local currentPage = "INICIO"
