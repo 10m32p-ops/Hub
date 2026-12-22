@@ -102,6 +102,12 @@ local lowGraphics = loadedConfig.lowGraphics == true
 local hideGameUI = loadedConfig.hideGameUI == true
 local backgroundChoice = loadedConfig.backgroundChoice 
 or "Preto"
+-- UI SCALE
+local uiScaleValue = math.clamp(
+    tonumber(loadedConfig.uiScale) or 1,
+    0.65,
+    1.35
+)
 
 local function saveConfig()
     if not configSaveAvailable then return end
@@ -119,7 +125,9 @@ local function saveConfig()
     optimizerMode = optimizerMode,
     lowGraphics = lowGraphics,
     hideGameUI = hideGameUI,
-    backgroundChoice = backgroundChoice
+    backgroundChoice = backgroundChoice,
+    uiScale = uiScaleValue
+    
 }
         local ok, encoded = pcall(function()
             return HttpService:JSONEncode(data)
