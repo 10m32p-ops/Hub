@@ -1562,13 +1562,11 @@ resetTheme.MouseButton1Click:Connect(function()
 end)
 
 
--- =====================================
--- VENOX HUD UNIFICADO FPS + PING
--- =====================================
+-- VENOX HUD COMPACTO FPS + PING
 
 local hudPanel = create("Frame",{
     Name="VENOX_FPS_PING",
-    Size=UDim2.new(0,205,0,34),
+    Size=UDim2.new(0,155,0,27),
     Position=UDim2.new(0,20,0,100),
     BackgroundColor3=Color3.fromRGB(15,15,19),
     BackgroundTransparency=0.12,
@@ -1581,63 +1579,68 @@ local hudPanel = create("Frame",{
 round(hudPanel,9)
 
 local hudStroke = registerStroke(hudPanel)
-hudStroke.Thickness=1.5
+hudStroke.Thickness=1
 
--- FPS
+-- SIMBOLO FPS
 local fpsTitle = makeLabel(
-    hudPanel,"FPS",
-    UDim2.new(0,30,1,0),
-    UDim2.new(0,9,0,0),
-    Enum.Font.GothamBold,MUTED
+    hudPanel,"◉",
+    UDim2.new(0,17,1,0),
+    UDim2.new(0,7,0,0),
+    Enum.Font.GothamBold,
+    Color3.fromRGB(255,75,100)
 )
-fpsTitle.TextSize=10
-fpsTitle.ZIndex=102
+fpsTitle.TextSize=12
 fpsTitle.TextYAlignment=Enum.TextYAlignment.Center
+fpsTitle.ZIndex=102
 fpsTitle.TextWrapped=false
 
+-- VALOR FPS
 local fpsValueLabel = makeLabel(
     hudPanel,"--",
-    UDim2.new(0,40,1,0),
-    UDim2.new(0,39,0,0),
+    UDim2.new(0,27,1,0),
+    UDim2.new(0,26,0,0),
     Enum.Font.GothamBold,WHITE
 )
-fpsValueLabel.TextSize=14
-fpsValueLabel.ZIndex=102
+fpsValueLabel.TextSize=12
 fpsValueLabel.TextYAlignment=Enum.TextYAlignment.Center
+fpsValueLabel.ZIndex=102
 
 -- DIVISOR
 create("Frame",{
-    Size=UDim2.new(0,1,0,19),
-    Position=UDim2.new(0,91,0.5,-9),
+    Size=UDim2.new(0,1,0,15),
+    Position=UDim2.new(0,61,0.5,-7),
     BackgroundColor3=SOFT,
     BorderSizePixel=0,
     ZIndex=102
 },hudPanel)
 
--- PING
+-- SIMBOLO PING
 local pingTitle = makeLabel(
-    hudPanel,"PING",
-    UDim2.new(0,39,1,0),
-    UDim2.new(0,101,0,0),
-    Enum.Font.GothamBold,MUTED
+    hudPanel,"⌁",
+    UDim2.new(0,17,1,0),
+    UDim2.new(0,69,0,0),
+    Enum.Font.GothamBold,
+    Color3.fromRGB(245,205,80)
 )
-pingTitle.TextSize=10
-pingTitle.ZIndex=102
+pingTitle.TextSize=16
 pingTitle.TextYAlignment=Enum.TextYAlignment.Center
+pingTitle.ZIndex=102
+pingTitle.TextWrapped=false
 
+-- VALOR PING
 local pingValueLabel = makeLabel(
     hudPanel,"-- MS",
-    UDim2.new(0,57,1,0),
-    UDim2.new(1,-65,0,0),
+    UDim2.new(0,59,1,0),
+    UDim2.new(0,91,0,0),
     Enum.Font.GothamBold,WHITE
 )
-pingValueLabel.TextSize=13
+pingValueLabel.TextSize=11
 pingValueLabel.TextXAlignment=Enum.TextXAlignment.Right
 pingValueLabel.TextYAlignment=Enum.TextYAlignment.Center
 pingValueLabel.TextWrapped=false
 pingValueLabel.ZIndex=102
 
--- ARRASTE UNIFICADO
+-- ARRASTE
 local hudDragHandle = create("TextButton",{
     Name="HUD_DRAG_HANDLE",
     Size=UDim2.new(1,0,1,0),
