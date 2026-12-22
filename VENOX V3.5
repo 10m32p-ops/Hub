@@ -510,29 +510,52 @@ local minimizeButton = create("TextButton",{
 
 round(minimizeButton,7)
 
--- BOTÃO RESTAURAR
+-- VENOX FLOATING ICON
 local restoreButton = create("TextButton",{
     Name="VENOX_RESTORE",
-    Size=UDim2.new(0,95,0,40),
-    Position=UDim2.new(1,-110,1,-65),
-    BackgroundColor3=currentTheme,
-    Text="VENOX +",
+    Size=UDim2.new(0,48,0,48),
+    Position=UDim2.new(1,-65,0.65,0),
+    BackgroundColor3=Color3.fromRGB(18,12,25),
+    Text="VENOX",
+    TextSize=13,
+    TextColor3=Color3.fromRGB(190,90,255),
+    Font=Enum.Font.GothamBlack,
+    BorderSizePixel=0,
+    Visible=false,
+    Active=true,
+    AutoButtonColor=true
+},gui)
+
+round(restoreButton,12)
+
+local iconStroke = registerStroke(restoreButton)
+iconStroke.Thickness=2
+
+-- SELO +
+local plusBadge = create("TextLabel",{
+    Size=UDim2.new(0,17,0,17),
+    Position=UDim2.new(1,-13,0,-5),
+    BackgroundColor3=Color3.fromRGB(160,60,255),
+    Text="+",
     TextColor3=Color3.new(1,1,1),
     TextSize=13,
     Font=Enum.Font.GothamBold,
     BorderSizePixel=0,
-    Visible=false,
-    Active=true
-},gui)
+    ZIndex=5
+},restoreButton)
 
-round(restoreButton,10)
-registerBackground(restoreButton)
+round(plusBadge,20)
 
+-- ARRASTAR PELO TOUCH
+makeDraggable(restoreButton)
+
+-- MINIMIZAR
 minimizeButton.MouseButton1Click:Connect(function()
     main.Visible=false
     restoreButton.Visible=true
 end)
 
+-- RESTAURAR
 restoreButton.MouseButton1Click:Connect(function()
     main.Visible=true
     restoreButton.Visible=false
