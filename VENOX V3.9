@@ -1,7 +1,7 @@
 --[[
 ================================================
               VENOX V3.9
-       FPS + PING + CONFIG SAVE + ESP
+       FPS + PING + CONFIG SAVE + ESP LINE
 ================================================
 ]]
 
@@ -87,10 +87,12 @@ local espConfig = {
     enabled = loadedConfig.espEnabled == true,
     teamCheck = loadedConfig.espTeamCheck ~= false,
     maxDist = math.clamp(tonumber(loadedConfig.espMaxDist) or 500, 50, 1500),
-    showBox = loadedConfig.espShowBox ~= false,
-    showHealth = loadedConfig.espShowHealth ~= false,
+    showLine = loadedConfig.espShowLine ~= false,
+    showBox = loadedConfig.espShowBox == true,
+    showHealth = loadedConfig.espShowHealth == true,
     showName = loadedConfig.espShowName ~= false,
     showDist = loadedConfig.espShowDist ~= false,
+    lineColor = Color3.fromRGB(255, 60, 60),
     boxColor = Color3.fromRGB(255, 60, 60),
     healthColor = Color3.fromRGB(60, 255, 60),
     nameColor = Color3.fromRGB(255, 255, 255),
@@ -117,6 +119,7 @@ local function saveConfig()
             espEnabled = espConfig.enabled,
             espTeamCheck = espConfig.teamCheck,
             espMaxDist = espConfig.maxDist,
+            espShowLine = espConfig.showLine,
             espShowBox = espConfig.showBox,
             espShowHealth = espConfig.showHealth,
             espShowName = espConfig.showName,
@@ -909,6 +912,13 @@ end
 local function esp_create(plr)
     if espData[plr] then return espData[plr] end
     local d = {}
+
+    d.line = Drawing.new("Line")
+    d.line.Thickness = 2
+    d.line.Transparency = 1
+    d.line.Color = espConfig.lineColor
+    d.line.Visible = false
+
     d.box = Drawing.new("Square")
     d.box.Thickness = 1.5; d.box.Filled = false; d.box.Transparency = 1
     d.box.Color = espConfig.boxColor; d.box.Visible = false
@@ -948,37 +958,6 @@ local function esp_hide(d)
     end
 end
 
--- PROJEÇÃO CORPO INTEIRO: cabeça até pés
-local function esp_project_body(plr, hum, root, cam)
-    local char = plr.Character
-    if not char then return nil end
-
-    local head = char:FindFirstChild("Head")
-    local headPos = head and head.Position or (root.Position + Vector3.new(0, hum.HipHeight + 0.5, 0))
-    local footPos = root.Position - Vector3.new(0, hum.HipHeight, 0)
-
-    local headScreen, headOn = cam:WorldToViewportPoint(headPos)
-    local footScreen, footOn = cam:WorldToViewportPoint(footPos)
-
-    if not headOn or not footOn then return nil end
-
-    local topY = math.min(headScreen.Y, footScreen.Y)
-    local botY = math.max(headScreen.Y, footScreen.Y)
-    local height = math.max(botY - topY, 12)
-    local width = height * 0.55
-    local centerX = (headScreen.X + footScreen.X) / 2
-
-    return {
-        x = centerX - width / 2,
-        y = topY,
-        w = width,
-        h = height,
-        centerX = centerX,
-        topY = topY,
-        botY = botY,
-    }
-end
-
 local function esp_update()
     if not espConfig.enabled then
         for _, d in pairs(espData) do esp_hide(d) end
@@ -991,6 +970,10 @@ local function esp_update()
     end
     local cam = workspace.CurrentCamera
     if not cam then return end
+
+    local vp = cam.ViewportSize
+    local originX = vp.X / 2
+    local originY = vp.Y - 2
 
     for _, plr in pairs(Players:GetPlayers()) do
         if not esp_is_enemy(plr) then
@@ -1012,10 +995,24 @@ local function esp_update()
         if localRoot then dist = (root.Position - localRoot.Position).Magnitude end
         if dist > espConfig.maxDist then esp_hide(d) continue end
 
-        local body = esp_project_body(plr, hum, root, cam)
-        if not body then esp_hide(d) continue end
+        local screenPos, onScreen = cam:WorldToViewportPoint(root.Position)
+        if not onScreen then esp_hide(d) continue end
 
-        local boxX, boxY, boxW, boxH = body.x, body.y, body.w, body.h
+        -- LINHA: do centro-inferior da tela até o root do alvo
+        if espConfig.showLine then
+            d.line.From = Vector2.new(originX, originY)
+            d.line.To = Vector2.new(screenPos.X, screenPos.Y)
+            d.line.Color = espConfig.lineColor
+            d.line.Visible = true
+        else
+            d.line.Visible = false
+        end
+
+        -- BOX opcional (usando root com altura fixa estimada)
+        local boxH = math.clamp(1200 / dist, 20, 120)
+        local boxW = boxH * 0.55
+        local boxX = screenPos.X - boxW / 2
+        local boxY = screenPos.Y - boxH * 0.5
 
         if espConfig.showBox then
             d.box.Size = Vector2.new(boxW, boxH)
@@ -1047,7 +1044,7 @@ local function esp_update()
 
         if espConfig.showName then
             d.name.Text = plr.Name
-            d.name.Position = Vector2.new(body.centerX, boxY - 18)
+            d.name.Position = Vector2.new(screenPos.X, boxY - 18)
             d.name.Color = espConfig.nameColor
             d.name.Visible = true
         else
@@ -1056,7 +1053,7 @@ local function esp_update()
 
         if espConfig.showDist then
             d.dist.Text = string.format("%d studs", math.floor(dist))
-            d.dist.Position = Vector2.new(body.centerX, boxY + boxH + 4)
+            d.dist.Position = Vector2.new(screenPos.X, boxY + boxH + 4)
             d.dist.Color = espConfig.distColor
             d.dist.Visible = true
         else
@@ -1104,10 +1101,11 @@ local toggleRow = create("Frame", {
 
 local toggleDefs = {
     { label = "TEAM",   key = "teamCheck",  col = 0, row = 0 },
-    { label = "BOX",    key = "showBox",    col = 1, row = 0 },
-    { label = "HEALTH", key = "showHealth", col = 0, row = 1 },
-    { label = "NOME",   key = "showName",   col = 1, row = 1 },
-    { label = "DIST",   key = "showDist",   col = 0, row = 2 },
+    { label = "LINHA",  key = "showLine",   col = 1, row = 0 },
+    { label = "BOX",    key = "showBox",    col = 0, row = 1 },
+    { label = "HEALTH", key = "showHealth", col = 1, row = 1 },
+    { label = "NOME",   key = "showName",   col = 0, row = 2 },
+    { label = "DIST",   key = "showDist",   col = 1, row = 2 },
 }
 
 local toggleButtons = {}
@@ -1236,7 +1234,11 @@ for i, preset in ipairs(colorPresets) do
 
     swatch.MouseButton1Click:Connect(function()
         espConfig.boxColor = preset.c
-        for _, d in pairs(espData) do d.box.Color = preset.c end
+        espConfig.lineColor = preset.c
+        for _, d in pairs(espData) do
+            d.box.Color = preset.c
+            d.line.Color = preset.c
+        end
         saveConfig()
     end)
 end
@@ -1251,11 +1253,13 @@ local espReset = makeActionButton(
 espReset.MouseButton1Click:Connect(function()
     espConfig.teamCheck = true
     espConfig.maxDist = 500
-    espConfig.showBox = true
-    espConfig.showHealth = true
+    espConfig.showLine = true
+    espConfig.showBox = false
+    espConfig.showHealth = false
     espConfig.showName = true
     espConfig.showDist = true
     espConfig.boxColor = Color3.fromRGB(255, 60, 60)
+    espConfig.lineColor = Color3.fromRGB(255, 60, 60)
 
     for key, _ in pairs(toggleButtons) do
         esp_refresh_toggle(key)
