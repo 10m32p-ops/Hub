@@ -913,11 +913,15 @@ local function esp_create(plr)
     if espData[plr] then return espData[plr] end
     local d = {}
 
-    d.line = Drawing.new("Line")
-    d.line.Thickness = 2
-    d.line.Transparency = 1
-    d.line.Color = espConfig.lineColor
-    d.line.Visible = false
+    d.line = create("Frame", {
+        Size = UDim2.new(0, 1, 0, 1),
+        AnchorPoint = Vector2.new(0.5, 0),
+        BackgroundColor3 = espConfig.lineColor,
+        BorderSizePixel = 0,
+        Visible = false,
+        ZIndex = 1
+    }, gui)
+    d.line.Rotation = 0
 
     d.box = Drawing.new("Square")
     d.box.Thickness = 1.5; d.box.Filled = false; d.box.Transparency = 1
@@ -947,15 +951,38 @@ local function esp_remove(plr)
     local d = espData[plr]
     if not d then return end
     for _, obj in pairs(d) do
-        if typeof(obj) == "Instance" and obj.Remove then obj:Remove() end
+        if typeof(obj) == "Instance" and obj.Remove then obj:Remove()
+        elseif typeof(obj) == "Instance" and obj.Destroy then obj:Destroy() end
     end
     espData[plr] = nil
 end
 
 local function esp_hide(d)
+    if d.line and d.line.Parent then d.line.Visible = false end
     for _, obj in pairs(d) do
-        if obj.Visible ~= nil then obj.Visible = false end
+        if obj ~= d.line and obj.Visible ~= nil and typeof(obj) ~= "Instance" then
+            obj.Visible = false
+        end
+        if obj ~= d.line and typeof(obj) == "Instance" and obj.Visible ~= nil then
+            obj.Visible = false
+        end
     end
+end
+
+local function esp_draw_line(frame, ax, ay, bx, by, thickness, color)
+    local dx = bx - ax
+    local dy = by - ay
+    local length = math.sqrt(dx*dx + dy*dy)
+    if length < 1 then
+        frame.Visible = false
+        return
+    end
+    local angle = math.deg(math.atan2(dy, dx)) - 90
+    frame.Size = UDim2.new(0, thickness, 0, length)
+    frame.Position = UDim2.new(0, ax, 0, ay)
+    frame.Rotation = angle
+    frame.BackgroundColor3 = color
+    frame.Visible = true
 end
 
 local function esp_update()
@@ -971,10 +998,9 @@ local function esp_update()
     local cam = workspace.CurrentCamera
     if not cam then return end
 
-    local guiInset = game:GetService("GuiService"):GetGuiInset()
     local vp = cam.ViewportSize
     local originX = vp.X / 2
-    local originY = vp.Y + guiInset.Y - 2
+    local originY = vp.Y - 2
 
     for _, plr in pairs(Players:GetPlayers()) do
         if not esp_is_enemy(plr) then
@@ -999,21 +1025,14 @@ local function esp_update()
         local screenPos, onScreen = cam:WorldToViewportPoint(root.Position)
         if not onScreen then esp_hide(d) continue end
 
-        -- compensa o GuiInset no Y (o Drawing usa viewport sem inset)
-        local px = screenPos.X
-        local py = screenPos.Y + guiInset.Y
+        local px, py = screenPos.X, screenPos.Y
 
-        -- LINHA: base da tela -> root do alvo
         if espConfig.showLine then
-            d.line.From = Vector2.new(originX, originY)
-            d.line.To = Vector2.new(px, py)
-            d.line.Color = espConfig.lineColor
-            d.line.Visible = true
+            esp_draw_line(d.line, originX, originY, px, py, 2, espConfig.lineColor)
         else
             d.line.Visible = false
         end
 
-        -- BOX opcional
         local boxH = math.clamp(1200 / dist, 20, 120)
         local boxW = boxH * 0.55
         local boxX = px - boxW / 2
@@ -1242,7 +1261,7 @@ for i, preset in ipairs(colorPresets) do
         espConfig.lineColor = preset.c
         for _, d in pairs(espData) do
             d.box.Color = preset.c
-            d.line.Color = preset.c
+            if d.line then d.line.BackgroundColor3 = preset.c end
         end
         saveConfig()
     end)
