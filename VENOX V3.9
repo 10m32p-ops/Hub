@@ -1,6 +1,6 @@
 --[[
 ================================================
-              VENOX V3.9
+              VENOX V3.9 FINAL
        FPS + PING + CONFIG SAVE + ESP LINE
 ================================================
 ]]
@@ -11,6 +11,7 @@ local RunService = game:GetService("RunService")
 local Stats = game:GetService("Stats")
 local HttpService = game:GetService("HttpService")
 local Lighting = game:GetService("Lighting")
+local GuiService = game:GetService("GuiService")
 
 local StarterGui = game:GetService("StarterGui")
 local player = Players.LocalPlayer
@@ -914,7 +915,7 @@ local function esp_create(plr)
     local d = {}
 
     d.line = create("Frame", {
-        Size = UDim2.new(0, 1, 0, 1),
+        Size = UDim2.new(0, 2, 0, 1),
         AnchorPoint = Vector2.new(0.5, 0),
         BackgroundColor3 = espConfig.lineColor,
         BorderSizePixel = 0,
@@ -970,6 +971,8 @@ local function esp_hide(d)
 end
 
 local function esp_draw_line(frame, ax, ay, bx, by, thickness, color)
+    local guiInset = GuiService:GetGuiInset()
+    by = by - guiInset.Y
     local dx = bx - ax
     local dy = by - ay
     local length = math.sqrt(dx*dx + dy*dy)
