@@ -1,6 +1,6 @@
 --[[
 ================================================
-              VENOX V3.7
+              VENOX V3.9
        FPS + PING + CONFIG SAVE + ESP
 ================================================
 ]]
@@ -82,7 +82,7 @@ local uiScaleValue = math.clamp(tonumber(loadedConfig.uiScale) or 1, 0.65, 1.35)
 local jumpPowerValue = math.clamp(math.floor(tonumber(loadedConfig.jumpPower) or 200), 1, 1000)
 local originalJumpSettings = {}
 
--- ESP CONFIG CARREGADA
+-- ESP CONFIG
 local espConfig = {
     enabled = loadedConfig.espEnabled == true,
     teamCheck = loadedConfig.espTeamCheck ~= false,
@@ -374,7 +374,7 @@ local logo = makeLabel(header,"VENOX",UDim2.new(0,160,0,35),UDim2.new(0,18,0,10)
 logo.TextSize=22
 registerText(logo)
 
-local subtitle = makeLabel(header,"CONTROL CENTER V3.7",UDim2.new(0,200,0,20),UDim2.new(0,120,0,18),Enum.Font.Gotham,MUTED)
+local subtitle = makeLabel(header,"CONTROL CENTER V3.9",UDim2.new(0,200,0,20),UDim2.new(0,120,0,18),Enum.Font.Gotham,MUTED)
 subtitle.TextSize=10
 
 -- PERFIL
@@ -617,7 +617,7 @@ end)
 
 -- INICIO
 local homeCard = makeCard(homePage,"PAINEL VENOX",115)
-makeLabel(homeCard,"Bem-vindo ao VENOX V3.7",UDim2.new(1,-25,0,25),UDim2.new(0,12,0,40),Enum.Font.GothamBold,WHITE)
+makeLabel(homeCard,"Bem-vindo ao VENOX V3.9",UDim2.new(1,-25,0,25),UDim2.new(0,12,0,40),Enum.Font.GothamBold,WHITE)
 makeLabel(homeCard,"Use o menu lateral para acessar cada função.",UDim2.new(1,-25,0,25),UDim2.new(0,12,0,68),Enum.Font.Gotham,MUTED)
 
 -- BIOMAS
@@ -948,6 +948,37 @@ local function esp_hide(d)
     end
 end
 
+-- PROJEÇÃO CORPO INTEIRO: cabeça até pés
+local function esp_project_body(plr, hum, root, cam)
+    local char = plr.Character
+    if not char then return nil end
+
+    local head = char:FindFirstChild("Head")
+    local headPos = head and head.Position or (root.Position + Vector3.new(0, hum.HipHeight + 0.5, 0))
+    local footPos = root.Position - Vector3.new(0, hum.HipHeight, 0)
+
+    local headScreen, headOn = cam:WorldToViewportPoint(headPos)
+    local footScreen, footOn = cam:WorldToViewportPoint(footPos)
+
+    if not headOn or not footOn then return nil end
+
+    local topY = math.min(headScreen.Y, footScreen.Y)
+    local botY = math.max(headScreen.Y, footScreen.Y)
+    local height = math.max(botY - topY, 12)
+    local width = height * 0.55
+    local centerX = (headScreen.X + footScreen.X) / 2
+
+    return {
+        x = centerX - width / 2,
+        y = topY,
+        w = width,
+        h = height,
+        centerX = centerX,
+        topY = topY,
+        botY = botY,
+    }
+end
+
 local function esp_update()
     if not espConfig.enabled then
         for _, d in pairs(espData) do esp_hide(d) end
@@ -981,13 +1012,10 @@ local function esp_update()
         if localRoot then dist = (root.Position - localRoot.Position).Magnitude end
         if dist > espConfig.maxDist then esp_hide(d) continue end
 
-        local screenPos, onScreen = cam:WorldToViewportPoint(root.Position)
-        if not onScreen then esp_hide(d) continue end
+        local body = esp_project_body(plr, hum, root, cam)
+        if not body then esp_hide(d) continue end
 
-        local boxH = math.clamp(1200 / dist, 20, 120)
-        local boxW = boxH * 0.6
-        local boxX = screenPos.X - boxW / 2
-        local boxY = screenPos.Y - boxH / 2
+        local boxX, boxY, boxW, boxH = body.x, body.y, body.w, body.h
 
         if espConfig.showBox then
             d.box.Size = Vector2.new(boxW, boxH)
@@ -1019,7 +1047,7 @@ local function esp_update()
 
         if espConfig.showName then
             d.name.Text = plr.Name
-            d.name.Position = Vector2.new(screenPos.X, boxY - 18)
+            d.name.Position = Vector2.new(body.centerX, boxY - 18)
             d.name.Color = espConfig.nameColor
             d.name.Visible = true
         else
@@ -1028,7 +1056,7 @@ local function esp_update()
 
         if espConfig.showDist then
             d.dist.Text = string.format("%d studs", math.floor(dist))
-            d.dist.Position = Vector2.new(screenPos.X, boxY + boxH + 4)
+            d.dist.Position = Vector2.new(body.centerX, boxY + boxH + 4)
             d.dist.Color = espConfig.distColor
             d.dist.Visible = true
         else
