@@ -698,6 +698,252 @@ local function makeActionButton(parent,text,position,size)
     return button
 end
 
+-- =====================================
+-- VENOX OPTIMIZER V1.0
+-- INTEGRADO AO PAINEL PRINCIPAL
+-- =====================================
+
+local optimizerCard = makeCard(
+    systemPage,
+    "OTIMIZADOR DE DESEMPENHO",
+    270
+)
+
+local originalMainColor = main.BackgroundColor3
+
+-- ESTADO ORIGINAL DOS GRAFICOS
+local originalGraphics = {
+    shadows = Lighting.GlobalShadows,
+    decoration = workspace.Terrain.Decoration,
+    effects = {}
+}
+
+local function rememberEffects()
+    for _,effect in ipairs(Lighting:GetDescendants()) do
+        if effect:IsA("PostEffect") then
+            if originalGraphics.effects[effect] == nil then
+                originalGraphics.effects[effect] = effect.Enabled
+            end
+        end
+    end
+end
+
+rememberEffects()
+
+local function restoreGraphics()
+    Lighting.GlobalShadows = originalGraphics.shadows
+    workspace.Terrain.Decoration = originalGraphics.decoration
+
+    for effect,enabled in pairs(originalGraphics.effects) do
+        if effect.Parent then
+            effect.Enabled = enabled
+        end
+    end
+end
+
+local function applyGraphics()
+    restoreGraphics()
+
+    if not lowGraphics then return end
+
+    rememberEffects()
+
+    for effect in pairs(originalGraphics.effects) do
+        if effect.Parent then
+            effect.Enabled = false
+        end
+    end
+
+    if optimizerMode == "Forte"
+    or optimizerMode == "Máx" then
+        Lighting.GlobalShadows = false
+    end
+
+    if optimizerMode == "Máx" then
+        workspace.Terrain.Decoration = false
+    end
+end
+
+-- GRAFICOS BAIXOS
+local graphicsButton = makeActionButton(
+    optimizerCard,
+    "GRAFICOS BAIXOS: OFF",
+    UDim2.new(0,12,0,40),
+    UDim2.new(1,-24,0,32)
+)
+
+local function updateGraphicsButton()
+    graphicsButton.Text = lowGraphics
+        and "GRAFICOS BAIXOS: ON"
+        or "GRAFICOS BAIXOS: OFF"
+end
+
+graphicsButton.MouseButton1Click:Connect(function()
+    lowGraphics = not lowGraphics
+
+    updateGraphicsButton()
+    applyGraphics()
+    saveConfig()
+end)
+
+-- MODO DO OTIMIZADOR
+local modeLabel = makeLabel(
+    optimizerCard,
+    "MODO: "..optimizerMode,
+    UDim2.new(1,-24,0,22),
+    UDim2.new(0,12,0,79),
+    Enum.Font.GothamBold,
+    WHITE
+)
+
+local modeButton = makeActionButton(
+    optimizerCard,
+    "ALTERAR MODO",
+    UDim2.new(0,12,0,104),
+    UDim2.new(1,-24,0,32)
+)
+
+local modes = {
+    "Equilibrado",
+    "Forte",
+    "Máx"
+}
+
+local modeIndex = 1
+
+for i,name in ipairs(modes) do
+    if name == optimizerMode then
+        modeIndex = i
+    end
+end
+
+modeButton.MouseButton1Click:Connect(function()
+    modeIndex = modeIndex % #modes + 1
+    optimizerMode = modes[modeIndex]
+
+    modeLabel.Text = "MODO: "..optimizerMode
+
+    applyGraphics()
+    saveConfig()
+end)
+
+-- COR DE FUNDO
+local backgroundLabel = makeLabel(
+    optimizerCard,
+    "COR DE FUNDO: "..backgroundChoice,
+    UDim2.new(1,-24,0,22),
+    UDim2.new(0,12,0,144),
+    Enum.Font.GothamBold,
+    WHITE
+)
+
+local backgroundButton = makeActionButton(
+    optimizerCard,
+    "ALTERAR COR",
+    UDim2.new(0,12,0,169),
+    UDim2.new(1,-24,0,32)
+)
+
+local backgroundColors = {
+    Preto = Color3.fromRGB(15,15,19),
+    Roxo = Color3.fromRGB(28,18,45),
+    Azul = Color3.fromRGB(15,25,45)
+}
+
+local function updateBackground()
+    main.BackgroundColor3 =
+        backgroundColors[backgroundChoice]
+        or originalMainColor
+
+    backgroundLabel.Text =
+        "COR DE FUNDO: "..backgroundChoice
+end
+
+backgroundButton.MouseButton1Click:Connect(function()
+    if backgroundChoice == "Preto" then
+        backgroundChoice = "Roxo"
+    elseif backgroundChoice == "Roxo" then
+        backgroundChoice = "Azul"
+    else
+        backgroundChoice = "Preto"
+    end
+
+    updateBackground()
+    saveConfig()
+end)
+
+-- ESCONDER INTERFACE DO ROBLOX
+local coreTypes = {
+    Enum.CoreGuiType.Backpack,
+    Enum.CoreGuiType.Chat,
+    Enum.CoreGuiType.PlayerList,
+    Enum.CoreGuiType.Health
+}
+
+local originalCoreUI = {}
+
+for _,coreType in ipairs(coreTypes) do
+    local ok,enabled = pcall(function()
+        return StarterGui:GetCoreGuiEnabled(coreType)
+    end)
+
+    if ok then
+        originalCoreUI[coreType] = enabled
+    end
+end
+
+local uiButton = makeActionButton(
+    optimizerCard,
+    "INTERFACE DO JOGO: VISIVEL",
+    UDim2.new(0,12,0,210),
+    UDim2.new(1,-24,0,32)
+)
+
+local function applyGameUI()
+    for _,coreType in ipairs(coreTypes) do
+        pcall(function()
+            StarterGui:SetCoreGuiEnabled(
+                coreType,
+                not hideGameUI
+            )
+        end)
+    end
+
+    uiButton.Text = hideGameUI
+        and "INTERFACE DO JOGO: OCULTA"
+        or "INTERFACE DO JOGO: VISIVEL"
+end
+
+uiButton.MouseButton1Click:Connect(function()
+    hideGameUI = not hideGameUI
+
+    applyGameUI()
+    saveConfig()
+end)
+
+-- CARREGAR CONFIGURACOES SALVAS
+task.defer(function()
+    updateGraphicsButton()
+    updateBackground()
+    applyGraphics()
+    applyGameUI()
+end)
+
+-- RESTAURAR INTERFACE AO ENCERRAR
+gui.Destroying:Connect(function()
+    restoreGraphics()
+
+    for coreType,enabled in pairs(originalCoreUI) do
+        pcall(function()
+            StarterGui:SetCoreGuiEnabled(coreType,enabled)
+        end)
+    end
+
+    main.BackgroundColor3 = originalMainColor
+end)
+
+-- FIM VENOX OPTIMIZER
+
 -- INÍCIO
 local homeCard = makeCard(homePage,"PAINEL VENOX",115)
 
