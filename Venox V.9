@@ -309,7 +309,6 @@ player.CharacterAdded:Connect(function(character)
         task.wait(0.2)
         applySpeed()
         applySuperJump(humanoid)
-        -- re-aplica anti-ragdoll/knockback no novo personagem
         if anti_apply_to_character then
             task.defer(function() anti_apply_to_character(character) end)
         end
@@ -366,11 +365,9 @@ local function anti_heartbeat(character, humanoid, root)
     end
     if antiConfig.knockback then
         anti_clean_forces(character)
-        -- reseta velocidade residual se empurrão for aplicado via velocity
         if root then
             local lv = root.AssemblyLinearVelocity
             if lv.Magnitude > 60 then
-                -- segura só empurrões horizontais; não mexe em queda vertical
                 local horiz = Vector3.new(lv.X, 0, lv.Z)
                 if horiz.Magnitude > 60 then
                     root.AssemblyLinearVelocity = Vector3.new(
@@ -417,7 +414,6 @@ local function anti_reapply_states()
     end
 end
 
--- Aplica nos personagens atuais / futuros
 player.CharacterAdded:Connect(anti_apply_to_character)
 if player.Character then
     task.defer(function() anti_apply_to_character(player.Character) end)
