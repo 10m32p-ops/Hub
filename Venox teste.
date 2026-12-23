@@ -1,7 +1,8 @@
 --[[
 ================================================
-              VENOX V3.9 FINAL
+              VENOX V3.9
        FPS + PING + CONFIG SAVE + ESP LINE
+       + ANTI-RAGDOLL / ANTI-KNOCKBACK
 ================================================
 ]]
 
@@ -11,7 +12,6 @@ local RunService = game:GetService("RunService")
 local Stats = game:GetService("Stats")
 local HttpService = game:GetService("HttpService")
 local Lighting = game:GetService("Lighting")
-local GuiService = game:GetService("GuiService")
 
 local StarterGui = game:GetService("StarterGui")
 local player = Players.LocalPlayer
@@ -83,6 +83,15 @@ local uiScaleValue = math.clamp(tonumber(loadedConfig.uiScale) or 1, 0.65, 1.35)
 local jumpPowerValue = math.clamp(math.floor(tonumber(loadedConfig.jumpPower) or 200), 1, 1000)
 local originalJumpSettings = {}
 
+-- ANTI-RAGDOLL / ANTI-KNOCKBACK CONFIG
+local antiConfig = {
+    ragdoll = loadedConfig.antiRagdoll == true,
+    knockback = loadedConfig.antiKnockback == true,
+}
+local antiConnections = {}
+local antiBoundHumanoids = {}
+local antiBoundCharacters = {}
+
 -- ESP CONFIG
 local espConfig = {
     enabled = loadedConfig.espEnabled == true,
@@ -125,6 +134,8 @@ local function saveConfig()
             espShowHealth = espConfig.showHealth,
             espShowName = espConfig.showName,
             espShowDist = espConfig.showDist,
+            antiRagdoll = antiConfig.ragdoll,
+            antiKnockback = antiConfig.knockback,
         }
         local ok, encoded = pcall(function()
             return HttpService:JSONEncode(data)
@@ -298,8 +309,119 @@ player.CharacterAdded:Connect(function(character)
         task.wait(0.2)
         applySpeed()
         applySuperJump(humanoid)
+        -- re-aplica anti-ragdoll/knockback no novo personagem
+        if anti_apply_to_character then
+            task.defer(function() anti_apply_to_character(character) end)
+        end
     end
 end)
+
+-- ============ ANTI-RAGDOLL / ANTI-KNOCKBACK (núcleo) ============
+local function anti_set_states(humanoid, enabled)
+    if not humanoid then return end
+    pcall(function()
+        humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, enabled)
+        humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, enabled)
+        humanoid:SetStateEnabled(Enum.HumanoidStateType.Physics, enabled)
+    end)
+end
+
+local function anti_clean_forces(character)
+    if not character then return end
+    for _, v in ipairs(character:GetDescendants()) do
+        if v:IsA("BodyVelocity") or v:IsA("LinearVelocity") or v:IsA("VectorForce")
+        or v:IsA("BodyForce") or v:IsA("BodyGyro") or v:IsA("BodyAngularVelocity") then
+            pcall(function() v:Destroy() end)
+        end
+    end
+end
+
+local function anti_fix_ragdoll(character, humanoid, root)
+    if not character or not humanoid or not root then return end
+    local state = humanoid:GetState()
+    if state == Enum.HumanoidStateType.Ragdoll
+    or state == Enum.HumanoidStateType.Physics
+    or state == Enum.HumanoidStateType.FallingDown then
+        for _, d in ipairs(character:GetDescendants()) do
+            if d:IsA("BallSocketConstraint") then
+                pcall(function() d:Destroy() end)
+            elseif d:IsA("Motor6D") and not d.Enabled then
+                pcall(function() d.Enabled = true end)
+            end
+        end
+        pcall(function()
+            humanoid:ChangeState(Enum.HumanoidStateType.Running)
+        end)
+        root.Anchored = false
+        pcall(function()
+            root.AssemblyLinearVelocity = Vector3.zero
+            root.AssemblyAngularVelocity = Vector3.zero
+        end)
+    end
+end
+
+local function anti_heartbeat(character, humanoid, root)
+    if antiConfig.ragdoll then
+        anti_fix_ragdoll(character, humanoid, root)
+    end
+    if antiConfig.knockback then
+        anti_clean_forces(character)
+        -- reseta velocidade residual se empurrão for aplicado via velocity
+        if root then
+            local lv = root.AssemblyLinearVelocity
+            if lv.Magnitude > 60 then
+                -- segura só empurrões horizontais; não mexe em queda vertical
+                local horiz = Vector3.new(lv.X, 0, lv.Z)
+                if horiz.Magnitude > 60 then
+                    root.AssemblyLinearVelocity = Vector3.new(
+                        horiz.X * 0.15, lv.Y, horiz.Z * 0.15
+                    )
+                end
+            end
+        end
+    end
+end
+
+local function anti_bind_character(character)
+    if not character or antiBoundCharacters[character] then return end
+    local humanoid = character:WaitForChild("Humanoid", 5)
+    local root = character:WaitForChild("HumanoidRootPart", 5)
+    if not humanoid or not root then return end
+    antiBoundCharacters[character] = true
+
+    anti_set_states(humanoid, not antiConfig.ragdoll)
+
+    local conn
+    conn = RunService.Heartbeat:Connect(function()
+        if not character.Parent or not humanoid.Parent then
+            if conn then conn:Disconnect() end
+            antiBoundCharacters[character] = nil
+            return
+        end
+        anti_heartbeat(character, humanoid, root)
+    end)
+    table.insert(antiConnections, conn)
+end
+
+local function anti_apply_to_character(character)
+    if not character then return end
+    if antiConfig.ragdoll or antiConfig.knockback then
+        anti_bind_character(character)
+    end
+end
+
+local function anti_reapply_states()
+    local hum = getHumanoid()
+    if hum then
+        anti_set_states(hum, not antiConfig.ragdoll)
+    end
+end
+
+-- Aplica nos personagens atuais / futuros
+player.CharacterAdded:Connect(anti_apply_to_character)
+if player.Character then
+    task.defer(function() anti_apply_to_character(player.Character) end)
+end
 
 -- JANELA PRINCIPAL
 local camera = workspace.CurrentCamera
@@ -449,9 +571,10 @@ local movementPage = createPage("MOVIMENTO")
 local themePage = createPage("TEMAS")
 local systemPage = createPage("SISTEMA")
 local espPage = createPage("ESP")
+local antiPage = createPage("ANTI")
 
 local menuButtons = {}
-local sectionNames = {"INICIO","BIOMAS","MOVIMENTO","TEMAS","SISTEMA","ESP"}
+local sectionNames = {"INICIO","BIOMAS","MOVIMENTO","TEMAS","SISTEMA","ESP","ANTI"}
 local currentPage = "INICIO"
 
 local function showPage(name)
@@ -470,8 +593,8 @@ end
 
 for index,name in ipairs(sectionNames) do
     local button = create("TextButton",{
-        Name=name, Size=UDim2.new(1,-18,0,38), Position=UDim2.new(0,9,0,45+(index-1)*46),
-        BackgroundColor3=SOFT, Text=name, TextColor3=WHITE, TextSize=11,
+        Name=name, Size=UDim2.new(1,-18,0,34), Position=UDim2.new(0,9,0,42+(index-1)*40),
+        BackgroundColor3=SOFT, Text=name, TextColor3=WHITE, TextSize=10,
         Font=Enum.Font.GothamBold, BorderSizePixel=0
     },sidebar)
     round(button,7)
@@ -915,12 +1038,12 @@ local function esp_create(plr)
     local d = {}
 
     d.line = create("Frame", {
-        Size = UDim2.new(0, 2, 0, 1),
-        AnchorPoint = Vector2.new(0, 0),
+        Size = UDim2.new(0, 1, 0, 1),
+        AnchorPoint = Vector2.new(0.5, 0),
         BackgroundColor3 = espConfig.lineColor,
         BorderSizePixel = 0,
         Visible = false,
-        ZIndex = 50
+        ZIndex = 1
     }, gui)
     d.line.Rotation = 0
 
@@ -979,7 +1102,6 @@ local function esp_draw_line(frame, ax, ay, bx, by, thickness, color)
         return
     end
     local angle = math.deg(math.atan2(dy, dx)) - 90
-    frame.AnchorPoint = Vector2.new(0, 0)
     frame.Size = UDim2.new(0, thickness, 0, length)
     frame.Position = UDim2.new(0, ax, 0, ay)
     frame.Rotation = angle
@@ -1322,10 +1444,82 @@ if not espBooted then
     esp_refresh_main_btn()
 end
 
+-- ============ PÁGINA ANTI (NOVA) ============
+local antiCard = makeCard(antiPage, "ANTI-RAGDOLL / ANTI-KNOCKBACK", 230)
+
+makeLabel(antiCard,
+    "Impede que o personagem entre em ragdoll e neutralize forças de empurrão.",
+    UDim2.new(1, -24, 0, 34),
+    UDim2.new(0, 12, 0, 38),
+    Enum.Font.Gotham, MUTED
+).TextSize = 11
+
+local antiRagdollBtn = makeActionButton(
+    antiCard,
+    antiConfig.ragdoll and "ANTI-RAGDOLL: LIGADO" or "ANTI-RAGDOLL: DESLIGADO",
+    UDim2.new(0, 12, 0, 82),
+    UDim2.new(1, -24, 0, 34)
+)
+
+local antiKnockbackBtn = makeActionButton(
+    antiCard,
+    antiConfig.knockback and "ANTI-KNOCKBACK: LIGADO" or "ANTI-KNOCKBACK: DESLIGADO",
+    UDim2.new(0, 12, 0, 124),
+    UDim2.new(1, -24, 0, 34)
+)
+
+local antiResetBtn = makeActionButton(
+    antiCard,
+    "RESTAURAR PADRAO ANTI",
+    UDim2.new(0, 12, 0, 168),
+    UDim2.new(1, -24, 0, 32)
+)
+
+local function anti_refresh_buttons()
+    antiRagdollBtn.Text = antiConfig.ragdoll and "ANTI-RAGDOLL: LIGADO" or "ANTI-RAGDOLL: DESLIGADO"
+    antiKnockbackBtn.Text = antiConfig.knockback and "ANTI-KNOCKBACK: LIGADO" or "ANTI-KNOCKBACK: DESLIGADO"
+    antiRagdollBtn.BackgroundColor3 = antiConfig.ragdoll and Color3.fromRGB(60, 200, 90) or currentTheme
+    antiKnockbackBtn.BackgroundColor3 = antiConfig.knockback and Color3.fromRGB(60, 200, 90) or currentTheme
+end
+
+antiRagdollBtn.MouseButton1Click:Connect(function()
+    antiConfig.ragdoll = not antiConfig.ragdoll
+    anti_reapply_states()
+    anti_refresh_buttons()
+    saveConfig()
+    setStatus(antiConfig.ragdoll and "ANTI-RAGDOLL ATIVO" or "ANTI-RAGDOLL INATIVO")
+end)
+
+antiKnockbackBtn.MouseButton1Click:Connect(function()
+    antiConfig.knockback = not antiConfig.knockback
+    if antiConfig.knockback then
+        local char = player.Character
+        if char then anti_clean_forces(char) end
+    end
+    anti_refresh_buttons()
+    saveConfig()
+    setStatus(antiConfig.knockback and "ANTI-KNOCKBACK ATIVO" or "ANTI-KNOCKBACK INATIVO")
+end)
+
+antiResetBtn.MouseButton1Click:Connect(function()
+    antiConfig.ragdoll = false
+    antiConfig.knockback = false
+    anti_reapply_states()
+    anti_refresh_buttons()
+    saveConfig()
+    setStatus("ANTI RESTAURADO")
+end)
+
+anti_refresh_buttons()
+
 gui.Destroying:Connect(function()
     espDistChanged:Disconnect()
     espDistEnded:Disconnect()
     esp_stop()
+    for _, conn in ipairs(antiConnections) do
+        if conn then pcall(function() conn:Disconnect() end) end
+    end
+    antiConnections = {}
 end)
 
 -- APLICA AS CONFIGURACOES CARREGADAS
