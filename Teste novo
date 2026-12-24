@@ -1,0 +1,546 @@
+-- language: Luau, file: RoubeUmOvo.lua, target: Roblox executor (Delta/Xeno/Solara)
+-- 完整功能脚本：ESP / AutoSteal / AntiRagdoll / Speed / Fly / Noclip / Teleport / SilentAim / UI
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local PathfindingService = game:GetService("PathfindingService")
+
+local LP = Players.LocalPlayer
+
+-- ===================== CONFIG =====================
+local Config = {
+    ESP = { enabled = true, eggs = true, players = true, distance = true, box = true },
+    AutoSteal = { enabled = false, delay = 0.35, maxDist = 500, usePath = true },
+    AntiRagdoll = { enabled = true },
+    Speed = { enabled = false, value = 60 },
+    Fly = { enabled = false, speed = 80 },
+    Noclip = { enabled = false },
+    SilentAim = { enabled = false, fov = 120, teamCheck = false },
+    Teleport = { eggKey = Enum.KeyCode.E },
+}
+
+-- ===================== UTIL =====================
+local function getChar() return LP.Character end
+local function getRoot()
+    local c = getChar()
+    return c and c:FindFirstChild("HumanoidRootPart")
+end
+local function getHum()
+    local c = getChar()
+    return c and c:FindFirstChildOfClass("Humanoid")
+end
+
+local function getEggsFolder()
+    for _, name in ipairs({"Eggs", "EggsFolder", "EggContainer", "Eggs_Container"}) do
+        local f = Workspace:FindFirstChild(name)
+        if f then return f end
+    end
+    return nil
+end
+
+local function getEggs()
+    local folder = getEggsFolder()
+    if not folder then return {} end
+    local out = {}
+    for _, egg in ipairs(folder:GetChildren()) do
+        if egg:GetAttribute("Taken") ~= true then
+            local part = egg:IsA("BasePart") and egg or egg.PrimaryPart
+                or egg:FindFirstChildWhichIsA("BasePart", true)
+            if part then
+                table.insert(out, { egg = egg, part = part })
+            end
+        end
+    end
+    return out
+end
+
+-- ===================== ESP =====================
+local espFolder = Instance.new("Folder")
+espFolder.Name = "RoubeUmOvo_ESP"
+espFolder.Parent = game.CoreGui
+
+local espCache = {}
+
+local function clearESP()
+    for _, g in ipairs(espFolder:GetChildren()) do g:Destroy() end
+    espCache = {}
+end
+
+local function makeBillboard(parent, text, color)
+    local bb = Instance.new("BillboardGui")
+    bb.Name = "ESP"
+    bb.Size = UDim2.new(0, 140, 0, 36)
+    bb.StudsOffset = Vector3.new(0, 3, 0)
+    bb.AlwaysOnTop = true
+    bb.Adornee = parent
+    bb.Parent = espFolder
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, 0, 1, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = text
+    lbl.TextColor3 = color
+    lbl.TextStrokeTransparency = 0.5
+    lbl.TextScaled = true
+    lbl.Font = Enum.Font.GothamBold
+    lbl.Parent = bb
+    return bb, lbl
+end
+
+local function makeHighlight(parent, color)
+    local hl = Instance.new("Highlight")
+    hl.FillColor = color
+    hl.OutlineColor = color
+    hl.FillTransparency = 0.7
+    hl.OutlineTransparency = 0
+    hl.Adornee = parent
+    hl.Parent = espFolder
+    return hl
+end
+
+local function refreshESP()
+    clearESP()
+    if not Config.ESP.enabled then return end
+
+    if Config.ESP.eggs then
+        for _, info in ipairs(getEggs()) do
+            local color = Color3.fromRGB(255, 210, 60)
+            local bb, lbl = makeBillboard(info.part, info.egg.Name, color)
+            makeHighlight(info.part, color)
+            espCache[info.egg] = { bb = bb, lbl = lbl, part = info.part, kind = "egg" }
+        end
+    end
+
+    if Config.ESP.players then
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr ~= LP and plr.Character then
+                local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
+                if hrp then
+                    local color = Color3.fromRGB(255, 80, 80)
+                    local bb, lbl = makeBillboard(hrp, plr.Name, color)
+                    makeHighlight(hrp, color)
+                    espCache[plr] = { bb = bb, lbl = lbl, part = hrp, kind = "player" }
+                end
+            end
+        end
+    end
+end
+
+RunService.RenderStepped:Connect(function()
+    if not Config.ESP.enabled then return end
+    local root = getRoot()
+    if not root then return end
+    for _, data in pairs(espCache) do
+        if data.part and data.part.Parent then
+            local dist = (data.part.Position - root.Position).Magnitude
+            local base = data.kind == "egg" and data.part.Parent and data.part.Parent.Name or (data.kind == "player" and "Player" or "")
+            if Config.ESP.distance then
+                data.lbl.Text = string.format("%s [%dm]", base ~= "" and base or "?", math.floor(dist))
+            end
+        end
+    end
+end)
+
+-- ===================== AUTO STEAL =====================
+local autoStealRunning = false
+
+local function tryStealPrompt(eggInfo)
+    local prompt = eggInfo.egg:FindFirstChildOfClass("ProximityPrompt", true)
+        or eggInfo.part:FindFirstChildOfClass("ProximityPrompt", true)
+    if prompt then
+        prompt:InputHoldBegin()
+        task.wait(prompt.HoldDuration > 0 and prompt.HoldDuration or 0.15)
+        prompt:InputHoldEnd()
+        return true
+    end
+    return false
+end
+
+local function tryStealRemote(eggInfo)
+    for _, name in ipairs({"StealEgg", "PickupEgg", "GrabEgg", "EggSteal", "TakeEgg"}) do
+        local remote = ReplicatedStorage:FindFirstChild(name, true)
+        if remote and remote:IsA("RemoteEvent") then
+            remote:FireServer(eggInfo.egg)
+            return true
+        end
+    end
+    return false
+end
+
+local function pickNearestEgg()
+    local root = getRoot()
+    if not root then return nil end
+    local best, bestDist = nil, Config.AutoSteal.maxDist
+    for _, info in ipairs(getEggs()) do
+        local dist = (info.part.Position - root.Position).Magnitude
+        if dist < bestDist then
+            best, bestDist = info, dist
+        end
+    end
+    return best
+end
+
+local function pathTo(pos)
+    local root = getRoot()
+    if not root then return end
+    local path = PathfindingService:CreatePath({
+        AgentRadius = 2, AgentHeight = 5, AgentCanJump = true,
+    })
+    local ok = pcall(function()
+        path:ComputeAsync(root.Position, pos)
+    end)
+    if not ok or path.Status ~= Enum.PathStatus.Success then
+        -- fallback: 短距离步进
+        local steps = 20
+        local start = root.Position
+        for i = 1, steps do
+            if not Config.AutoSteal.enabled then return end
+            local target = start:Lerp(pos, i / steps)
+            root.CFrame = CFrame.new(target)
+            task.wait(0.08)
+        end
+        return
+    end
+    local waypoints = path:GetWaypoints()
+    local hum = getHum()
+    for i = 2, #waypoints do
+        if not Config.AutoSteal.enabled then return end
+        local wp = waypoints[i]
+        if hum then
+            hum:MoveTo(wp.Position)
+            if wp.Action == Enum.PathWaypointAction.Jump then
+                hum.Jump = true
+            end
+        end
+        task.wait(0.15)
+    end
+end
+
+local function autoStealLoop()
+    while Config.AutoSteal.enabled do
+        task.wait(Config.AutoSteal.delay)
+        local target = pickNearestEgg()
+        if target then
+            local root = getRoot()
+            if root then
+                local dist = (target.part.Position - root.Position).Magnitude
+                if dist > 12 and Config.AutoSteal.usePath then
+                    pathTo(target.part.Position)
+                end
+                if not tryStealPrompt(target) then
+                    tryStealRemote(target)
+                end
+            end
+        end
+    end
+end
+
+-- ===================== ANTI RAGDOLL =====================
+local function antiRagdoll()
+    local c = getChar()
+    if not c then return end
+    local hum = getHum()
+    if hum then
+        hum.PlatformStand = false
+        if hum:GetState() == Enum.HumanoidStateType.Physics
+            or hum:GetState() == Enum.HumanoidStateType.FallingDown
+            or hum:GetState() == Enum.HumanoidStateType.Ragdoll then
+            hum:ChangeState(Enum.HumanoidStateType.Running)
+        end
+    end
+    for _, d in ipairs(c:GetDescendants()) do
+        if d:IsA("BallSocketConstraint") and d.Name:lower():find("rag") then
+            d:Destroy()
+        elseif d:IsA("NoCollisionConstraint") and d.Name:lower():find("rag") then
+            d:Destroy()
+        end
+    end
+end
+
+-- ===================== SPEED =====================
+local function applySpeed()
+    local hum = getHum()
+    if hum then
+        hum.WalkSpeed = Config.Speed.enabled and Config.Speed.value or 16
+    end
+end
+
+-- ===================== FLY =====================
+local flyBV, flyBG
+
+local function startFly()
+    local root = getRoot()
+    if not root then return end
+    flyBV = Instance.new("BodyVelocity")
+    flyBV.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+    flyBV.Velocity = Vector3.zero
+    flyBV.Parent = root
+    flyBG = Instance.new("BodyGyro")
+    flyBG.MaxTorque = Vector3.new(1e5, 1e5, 1e5)
+    flyBG.P = 1e4
+    flyBG.Parent = root
+end
+
+local function stopFly()
+    if flyBV then flyBV:Destroy(); flyBV = nil end
+    if flyBG then flyBG:Destroy(); flyBG = nil end
+end
+
+RunService.Heartbeat:Connect(function()
+    if Config.Fly.enabled and flyBV and flyBG then
+        local cam = Workspace.CurrentCamera
+        local move = Vector3.zero
+        if UserInputService:IsKeyDown(Enum.KeyCode.W) then move += cam.CFrame.LookVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.S) then move -= cam.CFrame.LookVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.A) then move -= cam.CFrame.RightVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.D) then move += cam.CFrame.RightVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.Space) then move += Vector3.new(0, 1, 0) end
+        if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then move -= Vector3.new(0, 1, 0) end
+        flyBV.Velocity = move * Config.Fly.speed
+        flyBG.CFrame = cam.CFrame
+    end
+    if Config.Fly.enabled and not flyBV then
+        startFly()
+    elseif not Config.Fly.enabled and flyBV then
+        stopFly()
+    end
+end)
+
+-- ===================== NOCLIP =====================
+local noclipConn
+local function setNoclip(state)
+    if noclipConn then noclipConn:Disconnect(); noclipConn = nil end
+    if not state then return end
+    noclipConn = RunService.Stepped:Connect(function()
+        local c = getChar()
+        if not c then return end
+        for _, p in ipairs(c:GetDescendants()) do
+            if p:IsA("BasePart") then p.CanCollide = false end
+        end
+    end)
+end
+
+-- ===================== SILENT AIM =====================
+local function getTarget()
+    local cam = Workspace.CurrentCamera
+    local best, bestDist = nil, math.huge
+    local screenCenter = cam.ViewportSize / 2
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LP and plr.Character then
+            local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
+            if hrp then
+                local sp, onScreen = cam:WorldToViewportPoint(hrp.Position)
+                if onScreen then
+                    local d = (Vector2.new(sp.X, sp.Y) - screenCenter).Magnitude
+                    if d < Config.SilentAim.fov and d < bestDist then
+                        best, bestDist = hrp, d
+                    end
+                end
+            end
+        end
+    end
+    return best
+end
+
+local function silentAimHook()
+    local old
+    old = hookmetamethod(game, "__index", function(self, key)
+        if Config.SilentAim.enabled and key == "Hit" and typeof(self) == "Instance"
+            and (self:IsA("Mouse") or self:IsA("ObjectValue")) then
+            local target = getTarget()
+            if target then
+                return CFrame.new(target.Position)
+            end
+        end
+        return old(self, key)
+    end)
+end
+pcall(silentAimHook)
+
+-- ===================== TELEPORT TO EGG =====================
+UserInputService.InputBegan:Connect(function(input, gp)
+    if gp then return end
+    if input.KeyCode == Config.Teleport.eggKey then
+        local target = pickNearestEgg()
+        if target then
+            local root = getRoot()
+            if root then
+                root.CFrame = CFrame.new(target.part.Position + Vector3.new(0, 4, 0))
+            end
+        end
+    end
+end)
+
+-- ===================== MAIN LOOP =====================
+RunService.Heartbeat:Connect(function()
+    if Config.AntiRagdoll.enabled then antiRagdoll() end
+    if Config.Speed.enabled then applySpeed() end
+end)
+
+LP.CharacterAdded:Connect(function()
+    task.wait(0.5)
+    applySpeed()
+    if Config.Noclip.enabled then setNoclip(true) end
+end)
+
+-- ESP refresh loop
+task.spawn(function()
+    while true do
+        task.wait(1)
+        if Config.ESP.enabled then refreshESP() end
+    end
+end)
+
+-- AutoSteal trigger
+local function startAutoSteal()
+    if autoStealRunning then return end
+    autoStealRunning = true
+    task.spawn(function()
+        autoStealLoop()
+        autoStealRunning = false
+    end)
+end
+
+-- ===================== UI =====================
+local gui = Instance.new("ScreenGui")
+gui.Name = "RoubeUmOvo_UI"
+gui.ResetOnSpawn = false
+gui.Parent = game.CoreGui
+
+local main = Instance.new("Frame")
+main.Size = UDim2.new(0, 280, 0, 420)
+main.Position = UDim2.new(0, 20, 0, 80)
+main.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
+main.BorderSizePixel = 0
+main.Active = true
+main.Draggable = true
+main.Parent = gui
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, 0, 0, 36)
+title.BackgroundColor3 = Color3.fromRGB(35, 35, 45)
+title.BorderSizePixel = 0
+title.Text = "Roube um Ovo — Lunar"
+title.TextColor3 = Color3.fromRGB(255, 210, 60)
+title.Font = Enum.Font.GothamBold
+title.TextSize = 16
+title.Parent = main
+
+local scroll = Instance.new("ScrollingFrame")
+scroll.Size = UDim2.new(1, -10, 1, -46)
+scroll.Position = UDim2.new(0, 5, 0, 41)
+scroll.BackgroundTransparency = 1
+scroll.BorderSizePixel = 0
+scroll.ScrollBarThickness = 4
+scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+scroll.Parent = main
+
+local layout = Instance.new("UIListLayout")
+layout.Padding = UDim.new(0, 6)
+layout.Parent = scroll
+
+local function makeToggle(text, getter, setter)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, 0, 0, 32)
+    btn.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
+    btn.BorderSizePixel = 0
+    btn.Text = string.format("%s: %s", text, getter() and "ON" or "OFF")
+    btn.TextColor3 = getter() and Color3.fromRGB(120, 255, 120) or Color3.fromRGB(200, 200, 200)
+    btn.Font = Enum.Font.Gotham
+    btn.TextSize = 14
+    btn.Parent = scroll
+    btn.MouseButton1Click:Connect(function()
+        setter(not getter())
+        btn.Text = string.format("%s: %s", text, getter() and "ON" or "OFF")
+        btn.TextColor3 = getter() and Color3.fromRGB(120, 255, 120) or Color3.fromRGB(200, 200, 200)
+    end)
+    return btn
+end
+
+local function makeSlider(text, min, max, getter, setter)
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(1, 0, 0, 48)
+    frame.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
+    frame.BorderSizePixel = 0
+    frame.Parent = scroll
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, -10, 0, 20)
+    lbl.Position = UDim2.new(0, 5, 0, 2)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = string.format("%s: %d", text, getter())
+    lbl.TextColor3 = Color3.fromRGB(220, 220, 220)
+    lbl.Font = Enum.Font.Gotham
+    lbl.TextSize = 13
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.Parent = frame
+
+    local bar = Instance.new("Frame")
+    bar.Size = UDim2.new(1, -10, 0, 6)
+    bar.Position = UDim2.new(0, 5, 0, 28)
+    bar.BackgroundColor3 = Color3.fromRGB(60, 60, 70)
+    bar.BorderSizePixel = 0
+    bar.Parent = frame
+
+    local fill = Instance.new("Frame")
+    fill.Size = UDim2.new((getter() - min) / (max - min), 0, 1, 0)
+    fill.BackgroundColor3 = Color3.fromRGB(255, 210, 60)
+    fill.BorderSizePixel = 0
+    fill.Parent = bar
+
+    local dragging = false
+    bar.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 then dragging = true end
+    end)
+    UserInputService.InputEnded:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end
+    end)
+    UserInputService.InputChanged:Connect(function(i)
+        if dragging and i.UserInputType == Enum.UserInputType.MouseMovement then
+            local rel = math.clamp((i.Position.X - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)
+            local val = math.floor(min + (max - min) * rel)
+            fill.Size = UDim2.new(rel, 0, 1, 0)
+            lbl.Text = string.format("%s: %d", text, val)
+            setter(val)
+        end
+    end)
+end
+
+makeToggle("ESP", function() return Config.ESP.enabled end, function(v) Config.ESP.enabled = v end)
+makeToggle("ESP Ovos", function() return Config.ESP.eggs end, function(v) Config.ESP.eggs = v end)
+makeToggle("ESP Players", function() return Config.ESP.players end, function(v) Config.ESP.players = v end)
+makeToggle("Auto Steal", function() return Config.AutoSteal.enabled end, function(v)
+    Config.AutoSteal.enabled = v
+    if v then startAutoSteal() end
+end)
+makeToggle("Anti Ragdoll", function() return Config.AntiRagdoll.enabled end, function(v) Config.AntiRagdoll.enabled = v end)
+makeToggle("Speed", function() return Config.Speed.enabled end, function(v)
+    Config.Speed.enabled = v
+    applySpeed()
+end)
+makeSlider("Speed", 16, 200, function() return Config.Speed.value end, function(v) Config.Speed.value = v; applySpeed() end)
+makeToggle("Fly", function() return Config.Fly.enabled end, function(v) Config.Fly.enabled = v end)
+makeSlider("Fly Speed", 20, 300, function() return Config.Fly.speed end, function(v) Config.Fly.speed = v end)
+makeToggle("Noclip", function() return Config.Noclip.enabled end, function(v)
+    Config.Noclip.enabled = v
+    setNoclip(v)
+end)
+makeToggle("Silent Aim", function() return Config.SilentAim.enabled end, function(v) Config.SilentAim.enabled = v end)
+
+-- 全局接口
+_G.RoubeUmOvo = {
+    Config = Config,
+    StartAutoSteal = startAutoSteal,
+    TeleportToEgg = function()
+        local t = pickNearestEgg()
+        if t and getRoot() then
+            getRoot().CFrame = CFrame.new(t.part.Position + Vector3.new(0, 4, 0))
+        end
+    end,
+    RefreshESP = refreshESP,
+}
