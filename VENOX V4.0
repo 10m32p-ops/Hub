@@ -202,8 +202,6 @@ local function makeLabel(parent,text,size,pos,font,color)
     },parent)
 end
 
-local function makeDraggable(object,handle)
-
 -- VENOX DRAG SYSTEM FINAL
 local function makeDraggable(object, handle)
 
