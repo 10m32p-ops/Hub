@@ -203,52 +203,91 @@ local function makeLabel(parent,text,size,pos,font,color)
 end
 
 local function makeDraggable(object,handle)
-    handle = handle or object
-    local dragging = false
-    local dragStart, startPosition, dragInput
 
-    handle.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1
-        or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = true
-            dragStart = input.Position
-            startPosition = object.Position
-            if input.UserInputType == Enum.UserInputType.Touch then
-                dragInput = input
+-- VENOX DRAG FIX V2
+local function makeDraggable(object, handle)
+
+    handle = handle or object
+
+    local dragging = false
+    local dragStart
+    local startPosition
+    local dragInput
+
+    UIS.InputBegan:Connect(function(input)
+
+        if input.UserInputType ~= Enum.UserInputType.Touch
+        and input.UserInputType ~= Enum.UserInputType.MouseButton1 then
+            return
+        end
+
+        local pos = input.Position
+        local hPos = handle.AbsolutePosition
+        local hSize = handle.AbsoluteSize
+
+        local inside =
+            pos.X >= hPos.X and
+            pos.X <= hPos.X + hSize.X and
+            pos.Y >= hPos.Y and
+            pos.Y <= hPos.Y + hSize.Y
+
+        if not inside then return end
+
+        local objects = playerGui:GetGuiObjectsAtPosition(
+            pos.X,
+            pos.Y
+        )
+
+        for _, obj in ipairs(objects) do
+            if obj:IsA("GuiButton") and obj ~= handle then
+                return
             end
         end
-    end)
 
-    handle.InputChanged:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseMovement
-        or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = pos
+        startPosition = object.Position
+
+        if input.UserInputType == Enum.UserInputType.Touch then
             dragInput = input
         end
+
     end)
 
     UIS.InputChanged:Connect(function(input)
+
         if not dragging then return end
-        local validInput = false
-        if input.UserInputType == Enum.UserInputType.MouseMovement then
-            validInput = true
-        elseif input.UserInputType == Enum.UserInputType.Touch then
-            validInput = (input == dragInput)
-        end
-        if validInput then
-            local delta = input.Position - dragStart
-            object.Position = UDim2.new(
-                startPosition.X.Scale, startPosition.X.Offset + delta.X,
-                startPosition.Y.Scale, startPosition.Y.Offset + delta.Y
-            )
-        end
+
+        local valid =
+            input.UserInputType == Enum.UserInputType.MouseMovement
+            or (input.UserInputType == Enum.UserInputType.Touch
+            and input == dragInput)
+
+        if not valid then return end
+
+        local delta = input.Position - dragStart
+
+        object.Position = UDim2.new(
+            startPosition.X.Scale,
+            startPosition.X.Offset + delta.X,
+            startPosition.Y.Scale,
+            startPosition.Y.Offset + delta.Y
+        )
+
     end)
 
     UIS.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input == dragInput then
+
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input == dragInput then
+
             dragging = false
             dragInput = nil
+
         end
+
     end)
+
 end
 
 -- MOVIMENTO
