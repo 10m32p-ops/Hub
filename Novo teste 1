@@ -1,0 +1,1469 @@
+--[[
+================================================
+              VENOX V4.1
+       FPS + PING + CONFIG SAVE + RAGDOLL
+================================================
+]]
+
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local Stats = game:GetService("Stats")
+local HttpService = game:GetService("HttpService")
+local Lighting = game:GetService("Lighting")
+
+local StarterGui = game:GetService("StarterGui")
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+-- BIOMAS
+local biomes = {
+{name="1. Pastagem",pos=Vector3.new(-7.06,3.81,425.91)},
+{name="2. Praia",pos=Vector3.new(-48.95,14.36,586.21)},
+{name="3. Deserto",pos=Vector3.new(-17.74,3.81,746.87)},
+{name="4. Selva",pos=Vector3.new(-18.39,14.96,1018.78)},
+{name="5. Neve",pos=Vector3.new(-28.69,14.36,1215.97)},
+{name="6. Vulcão",pos=Vector3.new(-22.35,14.36,1577)},
+{name="7. Oceano",pos=Vector3.new(-29.69,18.10,1892.64)},
+{name="8. Terras agrícolas",pos=Vector3.new(-104.88,27.79,2430.46)},
+{name="9. Arco-íris",pos=Vector3.new(-69.10,14.36,2995.48)},
+{name="10. Flor de cerejeira",pos=Vector3.new(-43.68,20.61,3578.59)},
+{name="11. Templo titas",pos=Vector3.new(-23.63,20.61,4075.46)},
+{name="12. Picos de magma",pos=Vector3.new(-51.87,14.36,4818.86)},
+{name="13. Céu",pos=Vector3.new(-102.44,15.07,5574.91)},
+{name="14. Caverna de cristal",pos=Vector3.new(-118.05,14.36,6471.63)},
+{name="15. Floresta encantada",pos=Vector3.new(-70.29,14.36,6775.29)},
+{name="16. Vale da luz gelada",pos=Vector3.new(9.25,14.36,7363.38)},
+{name="17. Reino da tempestade",pos=Vector3.new(-15.57,14.36,7962.38)},
+{name="18. Atlantis afundada",pos=Vector3.new(-22.65,14.36,8706.26)},
+{name="19. Nebulosa da chuva estrelada",pos=Vector3.new(-39.32,14.36,9622.19)},
+{name="20. Iron Sintadel",pos=Vector3.new(-21.45,21.82,10276.79)}
+}
+
+local safeZone = Vector3.new(-4.98,3.81,353.75)
+
+-- CONFIG
+local CONFIG_FILE = "VENOX_config.json"
+local loadedConfig = {}
+local configSaveQueued = false
+local configSaveAvailable = type(writefile) == "function" and type(readfile) == "function"
+
+if configSaveAvailable then
+    local ok, raw = pcall(readfile, CONFIG_FILE)
+    if ok and type(raw) == "string" and raw ~= "" then
+        local decodedOk, decoded = pcall(function()
+            return HttpService:JSONDecode(raw)
+        end)
+        if decodedOk and type(decoded) == "table" then
+            loadedConfig = decoded
+        end
+    end
+end
+
+-- TEMA
+local saturation = math.clamp(tonumber(loadedConfig.saturation) or 82, 0, 100)
+local brightness = math.clamp(tonumber(loadedConfig.brightness) or 33, 0, 100)
+local speedValue = math.clamp(math.floor(tonumber(loadedConfig.speed) or 16), 0, 1000)
+local superJumpEnabled = loadedConfig.superJump == true
+
+local function getThemeColor()
+    return Color3.fromHSV(270 / 360, saturation / 100, brightness / 100)
+end
+
+local currentTheme = getThemeColor()
+
+local optimizerMode = loadedConfig.optimizerMode or "Equilibrado"
+local lowGraphics = loadedConfig.lowGraphics == true
+local hideGameUI = loadedConfig.hideGameUI == true
+local backgroundChoice = loadedConfig.backgroundChoice or "Preto"
+local uiScaleValue = math.clamp(tonumber(loadedConfig.uiScale) or 1, 0.65, 1.35)
+local jumpPowerValue = math.clamp(math.floor(tonumber(loadedConfig.jumpPower) or 200), 1, 1000)
+local originalJumpSettings = {}
+
+-- ESP CONFIG
+local espConfig = {
+    enabled = loadedConfig.espEnabled == true,
+    teamCheck = loadedConfig.espTeamCheck ~= false,
+    maxDist = math.clamp(tonumber(loadedConfig.espMaxDist) or 500, 50, 1500),
+    showBox = loadedConfig.espShowBox == true,
+    showHealth = loadedConfig.espShowHealth == true,
+    showName = loadedConfig.espShowName ~= false,
+    showDist = loadedConfig.espShowDist ~= false,
+    boxColor = Color3.fromRGB(255, 60, 60),
+    healthColor = Color3.fromRGB(60, 255, 60),
+    nameColor = Color3.fromRGB(255, 255, 255),
+    distColor = Color3.fromRGB(200, 200, 200),
+}
+
+local function saveConfig()
+    if not configSaveAvailable then return end
+    if configSaveQueued then return end
+    configSaveQueued = true
+    task.delay(0.6, function()
+        configSaveQueued = false
+        local data = {
+            speed = speedValue,
+            superJump = superJumpEnabled,
+            jumpPower = jumpPowerValue,
+            saturation = saturation,
+            brightness = brightness,
+            optimizerMode = optimizerMode,
+            lowGraphics = lowGraphics,
+            hideGameUI = hideGameUI,
+            backgroundChoice = backgroundChoice,
+            uiScale = uiScaleValue,
+            espEnabled = espConfig.enabled,
+            espTeamCheck = espConfig.teamCheck,
+            espMaxDist = espConfig.maxDist,
+            espShowBox = espConfig.showBox,
+            espShowHealth = espConfig.showHealth,
+            espShowName = espConfig.showName,
+            espShowDist = espConfig.showDist,
+        }
+        local ok, encoded = pcall(function()
+            return HttpService:JSONEncode(data)
+        end)
+        if ok then pcall(writefile, CONFIG_FILE, encoded) end
+    end)
+end
+
+-- CORES
+local BG = Color3.fromRGB(15,15,19)
+local PANEL = Color3.fromRGB(23,23,28)
+local CARD = Color3.fromRGB(29,29,35)
+local SOFT = Color3.fromRGB(39,39,46)
+local WHITE = Color3.fromRGB(240,240,245)
+local MUTED = Color3.fromRGB(145,145,155)
+
+-- LIMPAR ANTIGO
+local old = playerGui:FindFirstChild("VENOX")
+if old then old:Destroy() end
+
+-- GUIs
+local gui = Instance.new("ScreenGui")
+gui.Name = "VENOX"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = false
+gui.DisplayOrder = 100
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.Parent = playerGui
+
+-- ESP GUI (separada, sempre acima de tudo, sem inset)
+local espGui = Instance.new("ScreenGui")
+espGui.Name = "VENOX_ESP"
+espGui.ResetOnSpawn = false
+espGui.IgnoreGuiInset = true
+espGui.DisplayOrder = 999
+espGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+espGui.Parent = playerGui
+
+local function create(class,props,parent)
+    local obj = Instance.new(class)
+    for key,value in pairs(props) do
+        obj[key] = value
+    end
+    obj.Parent = parent
+    return obj
+end
+
+local function round(obj,radius)
+    create("UICorner",{CornerRadius=UDim.new(0,radius or 8)},obj)
+end
+
+local accentStrokes = {}
+local accentBackgrounds = {}
+local accentTexts = {}
+
+local function registerStroke(obj)
+    local stroke = create("UIStroke",{Color=currentTheme,Thickness=1,Transparency=0.2},obj)
+    table.insert(accentStrokes,stroke)
+    return stroke
+end
+
+local function registerBackground(obj)
+    table.insert(accentBackgrounds,obj)
+    obj.BackgroundColor3=currentTheme
+end
+
+local function registerText(obj)
+    table.insert(accentTexts,obj)
+    obj.TextColor3=currentTheme
+end
+
+local function makeLabel(parent,text,size,pos,font,color)
+    return create("TextLabel",{
+        Size=size, Position=pos, BackgroundTransparency=1, Text=text,
+        TextColor3=color or WHITE, TextSize=13, Font=font or Enum.Font.Gotham,
+        TextXAlignment=Enum.TextXAlignment.Left, TextWrapped=true
+    },parent)
+end
+
+-- VENOX DRAG SYSTEM V4 - ANDROID + PC
+local function makeDraggable(object, handle)
+
+    handle = handle or object
+
+    local dragging = false
+    local dragStart
+    local startPosition
+    local activeInput
+    local moveConnection
+    local endConnection
+
+    handle.Active = true
+
+    handle.InputBegan:Connect(function(input)
+
+        if input.UserInputType ~= Enum.UserInputType.Touch
+        and input.UserInputType ~= Enum.UserInputType.MouseButton1 then
+            return
+        end
+
+        if dragging then return end
+
+        dragging = true
+        dragStart = input.Position
+        startPosition = object.Position
+
+        if moveConnection then moveConnection:Disconnect() end
+        if endConnection then endConnection:Disconnect() end
+
+        moveConnection = UIS.InputChanged:Connect(function(changed)
+
+            if not dragging then return end
+
+            if changed.UserInputType == Enum.UserInputType.MouseMovement
+            or changed.UserInputType == Enum.UserInputType.Touch then
+
+                if input.UserInputType == Enum.UserInputType.Touch
+                and changed ~= input then
+                    return
+                end
+
+                local delta = changed.Position - dragStart
+
+                object.Position = UDim2.new(
+                    startPosition.X.Scale,
+                    startPosition.X.Offset + delta.X,
+                    startPosition.Y.Scale,
+                    startPosition.Y.Offset + delta.Y
+                )
+            end
+        end)
+
+        endConnection = UIS.InputEnded:Connect(function(ended)
+
+            if ended == input or
+            (input.UserInputType == Enum.UserInputType.MouseButton1
+            and ended.UserInputType == Enum.UserInputType.MouseButton1) then
+
+                dragging = false
+
+                if moveConnection then
+                    moveConnection:Disconnect()
+                    moveConnection = nil
+                end
+
+                if endConnection then
+                    endConnection:Disconnect()
+                    endConnection = nil
+                end
+            end
+        end)
+    end)
+end
+
+-- MOVIMENTO
+local function getHumanoid()
+    local character = player.Character
+    return character and character:FindFirstChildOfClass("Humanoid")
+end
+
+local speedConnection
+
+local function applySpeed()
+    local humanoid = getHumanoid()
+    if humanoid then humanoid.WalkSpeed = speedValue end
+    if not speedConnection then
+        speedConnection = RunService.Heartbeat:Connect(function()
+            local hum = getHumanoid()
+            if hum and hum.WalkSpeed ~= speedValue then
+                hum.WalkSpeed = speedValue
+            end
+        end)
+    end
+end
+
+local function applySuperJump(humanoid)
+    if not humanoid then return end
+    if not originalJumpSettings[humanoid] then
+        originalJumpSettings[humanoid] = {
+            useJumpPower=humanoid.UseJumpPower,
+            jumpPower=humanoid.JumpPower,
+            jumpHeight=humanoid.JumpHeight
+        }
+    end
+    local original = originalJumpSettings[humanoid]
+    if superJumpEnabled then
+        humanoid.UseJumpPower = true
+        humanoid.JumpPower = jumpPowerValue
+    else
+        humanoid.UseJumpPower = original.useJumpPower
+        humanoid.JumpPower = original.jumpPower
+        humanoid.JumpHeight = original.jumpHeight
+    end
+end
+
+player.CharacterAdded:Connect(function(character)
+    local humanoid = character:WaitForChild("Humanoid",10)
+    if humanoid then
+        task.wait(0.2)
+        applySpeed()
+        applySuperJump(humanoid)
+    end
+end)
+
+-- JANELA
+local camera = workspace.CurrentCamera
+local viewport = camera and camera.ViewportSize or Vector2.new(800,600)
+local windowWidth = math.min(620,viewport.X-20)
+
+local main = create("Frame",{
+    Name="Main", Size=UDim2.new(0,windowWidth,0,390),
+    Position=UDim2.new(0.5,-windowWidth/2,0.5,-195),
+    BackgroundColor3=BG, BorderSizePixel=0, Active=true
+},gui)
+round(main,12)
+registerStroke(main)
+
+local mainScale = create("UIScale", { Name = "VENOX_UIScale", Scale = uiScaleValue }, main)
+
+local scaleHandle = create("TextButton", {
+    Name = "VENOX_ScaleHandle", Size = UDim2.new(0, 30, 0, 30),
+    AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -8, 1, -8),
+    BackgroundColor3 = currentTheme, Text = "⌕", TextColor3 = WHITE,
+    TextSize = 23, Font = Enum.Font.GothamBold, BorderSizePixel = 0,
+    AutoButtonColor = false, Active = true, ZIndex = 50
+}, main)
+round(scaleHandle, 15)
+registerStroke(scaleHandle)
+
+local scaleDragging = false
+local scaleStartPosition, scaleStartValue, scaleDragInput
+
+local function updateScale(input)
+    local delta = input.Position - scaleStartPosition
+    local movement = (delta.X + delta.Y) / 700
+    uiScaleValue = math.clamp(scaleStartValue + movement, 0.65, 1.35)
+    mainScale.Scale = uiScaleValue
+end
+
+scaleHandle.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+        scaleDragging = true
+        scaleStartPosition = input.Position
+        scaleStartValue = uiScaleValue
+        if input.UserInputType == Enum.UserInputType.Touch then
+            scaleDragInput = input
+        end
+    end
+end)
+
+scaleHandle.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement then
+        scaleDragInput = input
+    end
+end)
+
+UIS.InputChanged:Connect(function(input)
+    if not scaleDragging then return end
+    if input.UserInputType == Enum.UserInputType.MouseMovement or input == scaleDragInput then
+        updateScale(input)
+    end
+end)
+
+UIS.InputEnded:Connect(function(input)
+    if not scaleDragging then return end
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input == scaleDragInput then
+        scaleDragging = false
+        scaleDragInput = nil
+        saveConfig()
+    end
+end)
+
+-- HEADER
+local header = create("Frame",{Size=UDim2.new(1,0,0,55), BackgroundColor3=PANEL, BorderSizePixel=0},main)
+round(header,12)
+header.Active = true
+makeDraggable(main, header)
+
+round(header,12)
+
+local logo = makeLabel(header,"VENOX",UDim2.new(0,160,0,35),UDim2.new(0,18,0,10),Enum.Font.GothamBold,currentTheme)
+logo.TextSize=22
+registerText(logo)
+
+local subtitle = makeLabel(header,"CONTROL CENTER V4.1",UDim2.new(0,200,0,20),UDim2.new(0,120,0,18),Enum.Font.Gotham,MUTED)
+subtitle.TextSize=10
+
+local profileFrame = create("Frame", {Name="PlayerProfile", Size=UDim2.new(0, 155, 0, 42), Position=UDim2.new(0, 325, 0, 6), BackgroundTransparency=1, BorderSizePixel=0}, header)
+local avatar = create("ImageLabel", {Name="PlayerAvatar", Size=UDim2.new(0, 36, 0, 36), Position=UDim2.new(0, 0, 0, 3), BackgroundColor3=SOFT, BorderSizePixel=0, ScaleType=Enum.ScaleType.Crop}, profileFrame)
+round(avatar, 18)
+
+local displayName = makeLabel(profileFrame,player.DisplayName,UDim2.new(1, -43, 0, 16),UDim2.new(0, 43, 0, 11),Enum.Font.GothamBold,WHITE)
+displayName.TextSize = 11; displayName.TextWrapped = false; displayName.TextTruncate = Enum.TextTruncate.AtEnd
+
+local username = makeLabel(profileFrame,"@" .. player.Name,UDim2.new(1, -43, 0, 12),UDim2.new(0, 43, 0, 27),Enum.Font.Gotham,MUTED)
+username.TextSize = 8; username.TextWrapped = false
+
+task.spawn(function()
+    local success, image = pcall(function()
+        return Players:GetUserThumbnailAsync(player.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
+    end)
+    if success and avatar.Parent then avatar.Image = image end
+end)
+
+local statusLabel = makeLabel(header,"ONLINE",UDim2.new(0,75,0,20),UDim2.new(1,-130,0,18),Enum.Font.GothamBold,MUTED)
+statusLabel.TextSize=9; statusLabel.TextXAlignment=Enum.TextXAlignment.Right
+
+local function setStatus(message) statusLabel.Text=message end
+
+local closeButton = create("TextButton",{Size=UDim2.new(0,35,0,30), Position=UDim2.new(1,-48,0,12), BackgroundColor3=SOFT, Text="X", TextColor3=WHITE, TextSize=14, Font=Enum.Font.GothamBold, BorderSizePixel=0},header)
+round(closeButton,7)
+
+local minimizeButton = create("TextButton",{Size=UDim2.new(0,35,0,30), Position=UDim2.new(1,-90,0,12), BackgroundColor3=SOFT, Text="-", TextColor3=WHITE, TextSize=20, Font=Enum.Font.GothamBold, BorderSizePixel=0},header)
+round(minimizeButton,7)
+
+local restoreButton = create("TextButton",{Name="VENOX_RESTORE", Size=UDim2.new(0,48,0,48), Position=UDim2.new(1,-65,0.65,0), BackgroundColor3=Color3.fromRGB(18,12,25), Text="VENOX", TextSize=13, TextColor3=Color3.fromRGB(190,90,255), Font=Enum.Font.GothamBlack, BorderSizePixel=0, Visible=false, Active=true, AutoButtonColor=true},gui)
+round(restoreButton,12)
+local iconStroke = registerStroke(restoreButton); iconStroke.Thickness=2
+
+local plusBadge = create("TextLabel",{Size=UDim2.new(0,17,0,17), Position=UDim2.new(1,-13,0,-5), BackgroundColor3=Color3.fromRGB(160,60,255), Text="+", TextColor3=Color3.new(1,1,1), TextSize=13, Font=Enum.Font.GothamBold, BorderSizePixel=0, ZIndex=5},restoreButton)
+round(plusBadge,20)
+makeDraggable(restoreButton)
+
+minimizeButton.MouseButton1Click:Connect(function() main.Visible=false; restoreButton.Visible=true end)
+restoreButton.MouseButton1Click:Connect(function() main.Visible=true; restoreButton.Visible=false end)
+
+-- SIDEBAR
+local sidebar = create("Frame",{Size=UDim2.new(0,145,1,-65), Position=UDim2.new(0,0,0,60), BackgroundColor3=PANEL, BorderSizePixel=0},main)
+makeLabel(sidebar,"MENU PRINCIPAL",UDim2.new(1,-20,0,25),UDim2.new(0,12,0,12),Enum.Font.GothamBold,MUTED).TextSize=10
+
+local content = create("Frame",{Size=UDim2.new(1,-160,1,-70), Position=UDim2.new(0,153,0,62), BackgroundTransparency=1, BorderSizePixel=0},main)
+
+local pages = {}
+local function createPage(name)
+    local page = create("ScrollingFrame",{
+        Name=name, Size=UDim2.new(1,0,1,0), BackgroundTransparency=1, BorderSizePixel=0,
+        ScrollBarThickness=4, ScrollBarImageColor3=currentTheme,
+        CanvasSize=UDim2.new(0,0,0,0), AutomaticCanvasSize=Enum.AutomaticSize.Y, Visible=false
+    },content)
+    create("UIListLayout",{Padding=UDim.new(0,10), SortOrder=Enum.SortOrder.LayoutOrder},page)
+    create("UIPadding",{PaddingTop=UDim.new(0,8), PaddingLeft=UDim.new(0,8), PaddingRight=UDim.new(0,8), PaddingBottom=UDim.new(0,12)},page)
+    pages[name]=page
+    return page
+end
+
+local homePage = createPage("INICIO")
+local biomePage = createPage("BIOMAS")
+local movementPage = createPage("MOVIMENTO")
+local themePage = createPage("TEMAS")
+local systemPage = createPage("SISTEMA")
+local espPage = createPage("ESP")
+
+local menuButtons = {}
+local sectionNames = {"INICIO","BIOMAS","MOVIMENTO","TEMAS","SISTEMA","ESP"}
+local currentPage = "INICIO"
+
+local function showPage(name)
+    currentPage=name
+    for pageName,page in pairs(pages) do page.Visible=(pageName==name) end
+    for buttonName,button in pairs(menuButtons) do
+        if buttonName==name then
+            button.BackgroundColor3=currentTheme
+            button.TextColor3=Color3.new(1,1,1)
+        else
+            button.BackgroundColor3=SOFT
+            button.TextColor3=WHITE
+        end
+    end
+end
+
+for index,name in ipairs(sectionNames) do
+    local button = create("TextButton",{
+        Name=name, Size=UDim2.new(1,-18,0,38), Position=UDim2.new(0,9,0,45+(index-1)*46),
+        BackgroundColor3=SOFT, Text=name, TextColor3=WHITE, TextSize=11,
+        Font=Enum.Font.GothamBold, BorderSizePixel=0
+    },sidebar)
+    round(button,7)
+    menuButtons[name]=button
+    button.MouseButton1Click:Connect(function() showPage(name) end)
+end
+
+local function makeCard(parent,title,height)
+    local card = create("Frame",{Size=UDim2.new(1,0,0,height or 100), BackgroundColor3=CARD, BorderSizePixel=0},parent)
+    round(card,9)
+    registerStroke(card)
+    makeLabel(card,title,UDim2.new(1,-20,0,25),UDim2.new(0,12,0,8),Enum.Font.GothamBold,WHITE)
+    return card
+end
+
+local function makeActionButton(parent,text,position,size)
+    local button = create("TextButton",{
+        Size=size or UDim2.new(0,150,0,35), Position=position or UDim2.new(0,12,0,42),
+        BackgroundColor3=currentTheme, Text=text, TextColor3=Color3.new(1,1,1),
+        TextSize=12, Font=Enum.Font.GothamBold, BorderSizePixel=0, AutoButtonColor=true
+    },parent)
+    round(button,7)
+    registerBackground(button)
+    return button
+end
+
+-- OTIMIZADOR
+local optimizerCard = makeCard(systemPage, "OTIMIZADOR DE DESEMPENHO", 270)
+local originalMainColor = main.BackgroundColor3
+local originalGraphics = {
+    shadows = Lighting.GlobalShadows,
+    decoration = workspace.Terrain.Decoration,
+    effects = {}
+}
+local function rememberEffects()
+    for _,effect in ipairs(Lighting:GetDescendants()) do
+        if effect:IsA("PostEffect") then
+            if originalGraphics.effects[effect] == nil then
+                originalGraphics.effects[effect] = effect.Enabled
+            end
+        end
+    end
+end
+rememberEffects()
+local function restoreGraphics()
+    Lighting.GlobalShadows = originalGraphics.shadows
+    workspace.Terrain.Decoration = originalGraphics.decoration
+    for effect,enabled in pairs(originalGraphics.effects) do
+        if effect.Parent then effect.Enabled = enabled end
+    end
+end
+local function applyGraphics()
+    restoreGraphics()
+    if not lowGraphics then return end
+    rememberEffects()
+    for effect in pairs(originalGraphics.effects) do
+        if effect.Parent then effect.Enabled = false end
+    end
+    if optimizerMode == "Forte" or optimizerMode == "Máx" then Lighting.GlobalShadows = false end
+    if optimizerMode == "Máx" then workspace.Terrain.Decoration = false end
+end
+
+local graphicsButton = makeActionButton(optimizerCard, "GRAFICOS BAIXOS: OFF", UDim2.new(0,12,0,40), UDim2.new(1,-24,0,32))
+local function updateGraphicsButton()
+    graphicsButton.Text = lowGraphics and "GRAFICOS BAIXOS: ON" or "GRAFICOS BAIXOS: OFF"
+end
+graphicsButton.MouseButton1Click:Connect(function()
+    lowGraphics = not lowGraphics
+    updateGraphicsButton()
+    applyGraphics()
+    saveConfig()
+end)
+
+local modeLabel = makeLabel(optimizerCard, "MODO: "..optimizerMode, UDim2.new(1,-24,0,22), UDim2.new(0,12,0,79), Enum.Font.GothamBold, WHITE)
+local modeButton = makeActionButton(optimizerCard, "ALTERAR MODO", UDim2.new(0,12,0,104), UDim2.new(1,-24,0,32))
+local modes = {"Equilibrado","Forte","Máx"}
+local modeIndex = 1
+for i,name in ipairs(modes) do if name == optimizerMode then modeIndex = i end end
+modeButton.MouseButton1Click:Connect(function()
+    modeIndex = modeIndex % #modes + 1
+    optimizerMode = modes[modeIndex]
+    modeLabel.Text = "MODO: "..optimizerMode
+    applyGraphics()
+    saveConfig()
+end)
+
+local backgroundLabel = makeLabel(optimizerCard, "COR DE FUNDO: "..backgroundChoice, UDim2.new(1,-24,0,22), UDim2.new(0,12,0,144), Enum.Font.GothamBold, WHITE)
+local backgroundButton = makeActionButton(optimizerCard, "ALTERAR COR", UDim2.new(0,12,0,169), UDim2.new(1,-24,0,32))
+local backgroundColors = {
+    Preto = Color3.fromRGB(15,15,19),
+    Roxo = Color3.fromRGB(28,18,45),
+    Azul = Color3.fromRGB(15,25,45)
+}
+local function updateBackground()
+    main.BackgroundColor3 = backgroundColors[backgroundChoice] or originalMainColor
+    backgroundLabel.Text = "COR DE FUNDO: "..backgroundChoice
+end
+backgroundButton.MouseButton1Click:Connect(function()
+    if backgroundChoice == "Preto" then backgroundChoice = "Roxo"
+    elseif backgroundChoice == "Roxo" then backgroundChoice = "Azul"
+    else backgroundChoice = "Preto" end
+    updateBackground()
+    saveConfig()
+end)
+
+local coreTypes = {
+    Enum.CoreGuiType.Backpack, Enum.CoreGuiType.Chat,
+    Enum.CoreGuiType.PlayerList, Enum.CoreGuiType.Health
+}
+local uiButton = makeActionButton(optimizerCard, "INTERFACE DO JOGO: VISIVEL", UDim2.new(0,12,0,210), UDim2.new(1,-24,0,32))
+local function applyGameUI()
+    for _,coreType in ipairs(coreTypes) do
+        pcall(function() StarterGui:SetCoreGuiEnabled(coreType, not hideGameUI) end)
+    end
+    uiButton.Text = hideGameUI and "INTERFACE DO JOGO: OCULTA" or "INTERFACE DO JOGO: VISIVEL"
+end
+uiButton.MouseButton1Click:Connect(function()
+    hideGameUI = not hideGameUI
+    applyGameUI()
+    saveConfig()
+end)
+
+task.defer(function()
+    updateGraphicsButton()
+    updateBackground()
+    applyGraphics()
+    applyGameUI()
+end)
+
+-- INICIO
+local homeCard = makeCard(homePage,"PAINEL VENOX",115)
+makeLabel(homeCard,"Bem-vindo ao VENOX V4.1",UDim2.new(1,-25,0,25),UDim2.new(0,12,0,40),Enum.Font.GothamBold,WHITE)
+makeLabel(homeCard,"Use o menu lateral para acessar cada função.",UDim2.new(1,-25,0,25),UDim2.new(0,12,0,68),Enum.Font.Gotham,MUTED)
+
+-- BIOMAS
+local biomeCard = makeCard(biomePage,"TELEPORTE - 20 BIOMAS",65)
+makeLabel(biomeCard,"Selecione um destino abaixo.",UDim2.new(1,-25,0,20),UDim2.new(0,12,0,37),Enum.Font.Gotham,MUTED).TextSize=11
+
+local safeCard = makeCard(biomePage,"ZONA SEGURA",90)
+local safeButton = makeActionButton(safeCard,"IR PARA ZONA SEGURA",UDim2.new(0,12,0,42),UDim2.new(1,-24,0,35))
+
+local function teleportTo(position)
+    local character = player.Character
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    if root then
+        root.CFrame=CFrame.new(position)
+        setStatus("TELEPORTE SOLICITADO")
+    else
+        setStatus("PERSONAGEM NÃO ENCONTRADO")
+    end
+end
+
+safeButton.MouseButton1Click:Connect(function() teleportTo(safeZone) end)
+
+for _,biome in ipairs(biomes) do
+    local card = makeCard(biomePage,biome.name,65)
+    local button = makeActionButton(card,"TELEPORTAR",UDim2.new(1,-125,0,17),UDim2.new(0,110,0,32))
+    button.MouseButton1Click:Connect(function() teleportTo(biome.pos) end)
+end
+
+-- MOVIMENTO
+local speedCard = makeCard(movementPage, "CONTROLE DE VELOCIDADE", 145)
+local speedLabel = makeLabel(speedCard, "VELOCIDADE: "..speedValue, UDim2.new(1,-25,0,25), UDim2.new(0,12,0,38), Enum.Font.GothamBold, WHITE)
+
+local speedTrack = create("Frame",{Size=UDim2.new(1,-30,0,8), Position=UDim2.new(0,15,0,82), BackgroundColor3=SOFT, BorderSizePixel=0, Active=true},speedCard)
+round(speedTrack,10)
+
+local speedFill = create("Frame",{Size=UDim2.new(speedValue/1000,0,1,0), BackgroundColor3=currentTheme, BorderSizePixel=0},speedTrack)
+round(speedFill,10); registerBackground(speedFill)
+
+local speedKnob = create("TextButton",{Size=UDim2.new(0,20,0,20), Position=UDim2.new(speedValue/1000,-10,0.5,-10), BackgroundColor3=currentTheme, Text="", BorderSizePixel=0, AutoButtonColor=false, ZIndex=5},speedTrack)
+round(speedKnob,20); registerBackground(speedKnob)
+
+local function updateSpeed(value)
+    speedValue=math.clamp(math.floor(value+0.5),0,1000)
+    speedLabel.Text="VELOCIDADE: "..speedValue
+    local ratio=speedValue/1000
+    speedFill.Size=UDim2.new(ratio,0,1,0)
+    speedKnob.Position=UDim2.new(ratio,-10,0.5,-10)
+    applySpeed()
+    saveConfig()
+end
+
+local sliderDragging=false
+local sliderInput=nil
+
+local function moveSlider(input)
+    local relativeX = input.Position.X-speedTrack.AbsolutePosition.X
+    local ratio=math.clamp(relativeX/speedTrack.AbsoluteSize.X,0,1)
+    updateSpeed(ratio*1000)
+end
+
+local function startSlider(input)
+    if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then
+        sliderDragging=true
+        sliderInput=input
+        moveSlider(input)
+    end
+end
+
+speedTrack.InputBegan:Connect(startSlider)
+speedKnob.InputBegan:Connect(startSlider)
+
+UIS.InputChanged:Connect(function(input)
+    if not sliderDragging then return end
+    if sliderInput.UserInputType==Enum.UserInputType.MouseButton1 then
+        if input.UserInputType==Enum.UserInputType.MouseMovement then moveSlider(input) end
+    elseif input==sliderInput then moveSlider(input) end
+end)
+
+UIS.InputEnded:Connect(function(input)
+    if sliderInput and (input==sliderInput or input.UserInputType==Enum.UserInputType.MouseButton1) then
+        sliderDragging=false; sliderInput=nil
+    end
+end)
+
+local resetSpeed = makeActionButton(speedCard, "PADRÃO", UDim2.new(0,12,0,105), UDim2.new(1,-24,0,30))
+resetSpeed.MouseButton1Click:Connect(function() updateSpeed(16) end)
+
+-- SUPER JUMP
+local jumpCard = makeCard(movementPage, "SUPER JUMP", 155)
+local jumpButton = makeActionButton(jumpCard, superJumpEnabled and "SUPER JUMP: LIGADO" or "SUPER JUMP: DESLIGADO", UDim2.new(0,12,0,38), UDim2.new(1,-24,0,32))
+
+jumpButton.MouseButton1Click:Connect(function()
+    superJumpEnabled = not superJumpEnabled
+    jumpButton.Text = superJumpEnabled and "SUPER JUMP: LIGADO" or "SUPER JUMP: DESLIGADO"
+    applySuperJump(getHumanoid())
+    saveConfig()
+end)
+
+local jumpLabel = makeLabel(jumpCard, "ALTURA DO PULO: "..jumpPowerValue, UDim2.new(1,-24,0,22), UDim2.new(0,12,0,77), Enum.Font.GothamBold, WHITE)
+jumpLabel.TextSize=11
+
+local jumpTrack = create("TextButton",{Size=UDim2.new(1,-30,0,14), Position=UDim2.new(0,15,0,112), BackgroundColor3=SOFT, Text="", BorderSizePixel=0, AutoButtonColor=false, Active=true},jumpCard)
+round(jumpTrack,10)
+
+local jumpFill = create("Frame",{Size=UDim2.new(jumpPowerValue/1000,0,1,0), BackgroundColor3=currentTheme, BorderSizePixel=0},jumpTrack)
+round(jumpFill,10); registerBackground(jumpFill)
+
+local jumpKnob = create("Frame",{Size=UDim2.new(0,18,0,18), Position=UDim2.new(jumpPowerValue/1000,-9,0.5,-9), BackgroundColor3=currentTheme, BorderSizePixel=0, ZIndex=5},jumpTrack)
+round(jumpKnob,18); registerBackground(jumpKnob)
+
+local function updateJump(value)
+    jumpPowerValue=math.clamp(math.floor(value+0.5),1,1000)
+    jumpLabel.Text="ALTURA DO PULO: "..jumpPowerValue
+    local ratio=jumpPowerValue/1000
+    jumpFill.Size=UDim2.new(ratio,0,1,0)
+    jumpKnob.Position=UDim2.new(ratio,-9,0.5,-9)
+    if superJumpEnabled then applySuperJump(getHumanoid()) end
+    saveConfig()
+end
+
+local jumpDragging=false
+local jumpInput=nil
+
+local function moveJumpSlider(input)
+    local width=jumpTrack.AbsoluteSize.X
+    if width<=0 then return end
+    local ratio=math.clamp((input.Position.X-jumpTrack.AbsolutePosition.X)/width,0,1)
+    updateJump(math.max(1,ratio*1000))
+end
+
+local function startJumpSlider(input)
+    if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then
+        jumpDragging=true; jumpInput=input; moveJumpSlider(input)
+    end
+end
+
+jumpTrack.InputBegan:Connect(startJumpSlider)
+jumpKnob.InputBegan:Connect(startJumpSlider)
+
+UIS.InputChanged:Connect(function(input)
+    if not jumpDragging then return end
+    if jumpInput.UserInputType==Enum.UserInputType.MouseButton1 then
+        if input.UserInputType==Enum.UserInputType.MouseMovement then moveJumpSlider(input) end
+    elseif input==jumpInput then moveJumpSlider(input) end
+end)
+
+UIS.InputEnded:Connect(function(input)
+    if jumpInput and (input==jumpInput or input.UserInputType==Enum.UserInputType.MouseButton1) then
+        jumpDragging=false; jumpInput=nil
+    end
+end)
+
+-- ============ RAGDOLL ============
+local ragdollEnabled = loadedConfig.ragdoll == true
+local ragdollConnection = nil
+local ragdollOriginalStates = nil
+
+-- Mapa de estados do humanoid que precisam ser restaurados ao desligar
+local function ragdoll_apply(enabled)
+    local character = player.Character
+    if not character then return end
+    local humanoid = character:FindFirstChildOfClass("Humanoid")
+    if not humanoid then return end
+
+    if enabled then
+        -- Guarda estados originais antes de alterar
+        if not ragdollOriginalStates then
+            ragdollOriginalStates = {
+                PlatformStand = humanoid.PlatformStand,
+                AutoRotate = humanoid.AutoRotate,
+                state = humanoid:GetState()
+            }
+        end
+
+        humanoid.PlatformStand = true
+        humanoid.AutoRotate = false
+        -- Força o estado Physics: o personagem cai e quica como ragdoll
+        pcall(function()
+            humanoid:ChangeState(Enum.HumanoidStateType.Physics)
+        end)
+
+        -- Loop para manter o ragdoll ativo mesmo com o humanoid tentando sair do estado
+        if not ragdollConnection then
+            ragdollConnection = RunService.Heartbeat:Connect(function()
+                if not ragdollEnabled then return end
+                local char = player.Character
+                if not char then return end
+                local hum = char:FindFirstChildOfClass("Humanoid")
+                if not hum or hum.Health <= 0 then return end
+                if not hum.PlatformStand then
+                    hum.PlatformStand = true
+                end
+                local st = hum:GetState()
+                if st ~= Enum.HumanoidStateType.Physics then
+                    pcall(function()
+                        hum:ChangeState(Enum.HumanoidStateType.Physics)
+                    end)
+                end
+            end)
+        end
+    else
+        -- Desliga ragdoll: restaura estados
+        if ragdollConnection then
+            ragdollConnection:Disconnect()
+            ragdollConnection = nil
+        end
+
+        local original = ragdollOriginalStates
+        ragdollOriginalStates = nil
+
+        if original then
+            humanoid.PlatformStand = original.PlatformStand
+            humanoid.AutoRotate = original.AutoRotate
+        else
+            humanoid.PlatformStand = false
+            humanoid.AutoRotate = true
+        end
+
+        -- Volta ao estado normal
+        pcall(function()
+            humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+            task.wait(0.1)
+            humanoid:ChangeState(Enum.HumanoidStateType.Running)
+        end)
+    end
+end
+
+-- Reaplica ragdoll ao respawnar se estiver ligado
+player.CharacterAdded:Connect(function(character)
+    local humanoid = character:WaitForChild("Humanoid", 10)
+    if humanoid and ragdollEnabled then
+        task.wait(0.3)
+        ragdoll_apply(true)
+    end
+end)
+
+-- ============ TEMA ============
+local function applyTheme()
+    currentTheme = getThemeColor()
+    for _, stroke in ipairs(accentStrokes) do if stroke.Parent then stroke.Color = currentTheme end end
+    for _, obj in ipairs(accentBackgrounds) do if obj.Parent then obj.BackgroundColor3 = currentTheme end end
+    for _, obj in ipairs(accentTexts) do if obj.Parent then obj.TextColor3 = currentTheme end end
+    for _, page in pairs(pages) do page.ScrollBarImageColor3 = currentTheme end
+    showPage(currentPage)
+end
+
+local themeCard = makeCard(themePage, "PERSONALIZAR TEMA", 210)
+local refreshControls = {}
+
+local function makeThemeSlider(name, y, isSat)
+    local label = makeLabel(themeCard, "", UDim2.new(1,-24,0,24), UDim2.new(0,12,0,y), Enum.Font.GothamBold, WHITE)
+    local track = create("TextButton", {Size = UDim2.new(1,-30,0,20), Position = UDim2.new(0,15,0,y+28), BackgroundColor3 = SOFT, Text = "", BorderSizePixel = 0, AutoButtonColor = false}, themeCard)
+    round(track,10)
+    local fill = create("Frame", {Size = UDim2.new(0,0,1,0), BackgroundColor3 = currentTheme, BorderSizePixel = 0}, track)
+    round(fill,10); registerBackground(fill)
+
+    local function refresh()
+        local value = isSat and saturation or brightness
+        label.Text = name..": "..value.."%"
+        fill.Size = UDim2.new(value/100,0,1,0)
+    end
+
+    local activeInput
+    local function update(input)
+        local width = track.AbsoluteSize.X
+        if width <= 0 then return end
+        local value = math.clamp(math.floor((input.Position.X-track.AbsolutePosition.X)/width*100+0.5),0,100)
+        if isSat then saturation = value else brightness = value end
+        refresh(); applyTheme(); saveConfig()
+    end
+
+    track.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+            activeInput = input; update(input)
+        end
+    end)
+
+    UIS.InputChanged:Connect(function(input)
+        if not activeInput then return end
+        if input == activeInput or (activeInput.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement) then
+            update(input)
+        end
+    end)
+
+    UIS.InputEnded:Connect(function(input)
+        if input == activeInput then activeInput = nil end
+    end)
+
+    refresh()
+    table.insert(refreshControls, refresh)
+end
+
+makeThemeSlider("SATURACAO",40,true)
+makeThemeSlider("BRILHO",105,false)
+
+local resetTheme = makeActionButton(themeCard, "RESTAURAR PADRAO", UDim2.new(0,12,0,165), UDim2.new(1,-24,0,35))
+resetTheme.MouseButton1Click:Connect(function()
+    saturation = 82; brightness = 33
+    for _, refresh in ipairs(refreshControls) do refresh() end
+    applyTheme(); saveConfig(); setStatus("TEMA RESTAURADO")
+end)
+
+-- HUD FPS/PING
+local hudPanel = create("Frame",{Name="VENOX_FPS_PING", Size=UDim2.new(0,155,0,27), Position=UDim2.new(0,20,0,100), BackgroundColor3=Color3.fromRGB(15,15,19), BackgroundTransparency=0.12, BorderSizePixel=0, Active=true, Visible=true, ZIndex=100},gui)
+round(hudPanel,9)
+local hudStroke = registerStroke(hudPanel); hudStroke.Thickness=1
+
+local fpsTitle = makeLabel(hudPanel,"◉",UDim2.new(0,17,1,0),UDim2.new(0,7,0,0),Enum.Font.GothamBold,Color3.fromRGB(255,75,100))
+fpsTitle.TextSize=12; fpsTitle.TextYAlignment=Enum.TextYAlignment.Center; fpsTitle.ZIndex=102; fpsTitle.TextWrapped=false
+
+local fpsValueLabel = makeLabel(hudPanel,"--",UDim2.new(0,27,1,0),UDim2.new(0,26,0,0),Enum.Font.GothamBold,WHITE)
+fpsValueLabel.TextSize=12; fpsValueLabel.TextYAlignment=Enum.TextYAlignment.Center; fpsValueLabel.ZIndex=102
+
+create("Frame",{Size=UDim2.new(0,1,0,15), Position=UDim2.new(0,61,0.5,-7), BackgroundColor3=SOFT, BorderSizePixel=0, ZIndex=102},hudPanel)
+
+local pingTitle = makeLabel(hudPanel,"⌁",UDim2.new(0,17,1,0),UDim2.new(0,69,0,0),Enum.Font.GothamBold,Color3.fromRGB(245,205,80))
+pingTitle.TextSize=16; pingTitle.TextYAlignment=Enum.TextYAlignment.Center; pingTitle.ZIndex=102; pingTitle.TextWrapped=false
+
+local pingValueLabel = makeLabel(hudPanel,"-- MS",UDim2.new(0,59,1,0),UDim2.new(0,91,0,0),Enum.Font.GothamBold,WHITE)
+pingValueLabel.TextSize=11; pingValueLabel.TextXAlignment=Enum.TextXAlignment.Right; pingValueLabel.TextYAlignment=Enum.TextYAlignment.Center; pingValueLabel.TextWrapped=false; pingValueLabel.ZIndex=102
+
+local hudDragHandle = create("TextButton",{Name="HUD_DRAG_HANDLE", Size=UDim2.new(1,0,1,0), Position=UDim2.new(0,0,0,0), BackgroundTransparency=1, Text="", TextTransparency=1, AutoButtonColor=false, ZIndex=101, Active=true},hudPanel)
+makeDraggable(hudPanel,hudDragHandle)
+
+local fpsFrames=0
+local fpsElapsed=0
+RunService.Heartbeat:Connect(function(dt)
+    fpsFrames=fpsFrames+1; fpsElapsed=fpsElapsed+dt
+    if fpsElapsed>=1 then
+        fpsValueLabel.Text=tostring(math.floor(fpsFrames/fpsElapsed+0.5))
+        fpsFrames=0; fpsElapsed=0
+    end
+end)
+
+local function updatePing()
+    local ok,value=pcall(function() return Stats.Network.ServerStatsItem["Data Ping"]:GetValueString() end)
+    if ok and value then
+        local digits=tostring(value):match("[%d%.]+")
+        if digits then pingValueLabel.Text=tostring(math.floor(tonumber(digits)+0.5)).." MS"
+        else pingValueLabel.Text=tostring(value) end
+    else pingValueLabel.Text="-- MS" end
+end
+
+task.spawn(function()
+    while gui.Parent do
+        updatePing()
+        task.wait(1)
+    end
+end)
+
+-- ============ ESP STATE (SEM Drawing, SEM linha) ============
+local espData = {}
+local espConn = nil
+local espBooted = false
+
+local function esp_get_root(plr)
+    local char = plr.Character
+    if not char then return nil end
+    local root = char:FindFirstChild("HumanoidRootPart")
+    if not root then return nil end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hum or hum.Health <= 0 then return nil end
+    return root, hum
+end
+
+local function esp_is_enemy(plr)
+    if plr == player then return false end
+    if not espConfig.teamCheck then return true end
+    if player.Team == nil or plr.Team == nil then return true end
+    return plr.Team ~= player.Team
+end
+
+local function esp_create(plr)
+    if espData[plr] then return espData[plr] end
+    local d = {}
+
+    d.box = create("Frame", {
+        Name = "ESP_Box_" .. plr.Name,
+        Size = UDim2.new(0, 1, 0, 1),
+        AnchorPoint = Vector2.new(0, 0),
+        BackgroundColor3 = espConfig.boxColor,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        Visible = false,
+        ZIndex = 1
+    }, espGui)
+    create("UIStroke", { Color = espConfig.boxColor, Thickness = 1.5 }, d.box)
+
+    d.healthBg = create("Frame", {
+        Name = "ESP_HealthBg_" .. plr.Name,
+        Size = UDim2.new(0, 4, 0, 1),
+        AnchorPoint = Vector2.new(0, 0),
+        BackgroundColor3 = Color3.fromRGB(40, 40, 40),
+        BorderSizePixel = 0,
+        Visible = false,
+        ZIndex = 1
+    }, espGui)
+
+    d.healthFill = create("Frame", {
+        Name = "ESP_HealthFill_" .. plr.Name,
+        Size = UDim2.new(0, 4, 0, 1),
+        AnchorPoint = Vector2.new(0, 0),
+        BackgroundColor3 = espConfig.healthColor,
+        BorderSizePixel = 0,
+        Visible = false,
+        ZIndex = 2
+    }, espGui)
+
+    d.name = create("TextLabel", {
+        Name = "ESP_Name_" .. plr.Name,
+        Size = UDim2.new(0, 120, 0, 20),
+        AnchorPoint = Vector2.new(0.5, 1),
+        Position = UDim2.new(0, 0, 0, 0),
+        BackgroundTransparency = 1,
+        Text = plr.Name,
+        TextColor3 = espConfig.nameColor,
+        TextSize = 13,
+        Font = Enum.Font.GothamBold,
+        TextStrokeTransparency = 0,
+        TextStrokeColor3 = Color3.fromRGB(0, 0, 0),
+        TextXAlignment = Enum.TextXAlignment.Center,
+        Visible = false,
+        ZIndex = 2
+    }, espGui)
+
+    d.dist = create("TextLabel", {
+        Name = "ESP_Dist_" .. plr.Name,
+        Size = UDim2.new(0, 120, 0, 18),
+        AnchorPoint = Vector2.new(0.5, 0),
+        Position = UDim2.new(0, 0, 0, 0),
+        BackgroundTransparency = 1,
+        Text = "",
+        TextColor3 = espConfig.distColor,
+        TextSize = 11,
+        Font = Enum.Font.Gotham,
+        TextStrokeTransparency = 0,
+        TextStrokeColor3 = Color3.fromRGB(0, 0, 0),
+        TextXAlignment = Enum.TextXAlignment.Center,
+        Visible = false,
+        ZIndex = 2
+    }, espGui)
+
+    espData[plr] = d
+    return d
+end
+
+local function esp_remove(plr)
+    local d = espData[plr]
+    if not d then return end
+    for _, obj in pairs(d) do
+        if obj.Parent then obj:Destroy() end
+    end
+    espData[plr] = nil
+end
+
+local function esp_hide(d)
+    for _, obj in pairs(d) do
+        if obj.Visible ~= nil then obj.Visible = false end
+    end
+end
+
+local function esp_update()
+    if not espConfig.enabled then
+        for _, d in pairs(espData) do esp_hide(d) end
+        return
+    end
+
+    local localRoot = nil
+    if player.Character then
+        localRoot = player.Character:FindFirstChild("HumanoidRootPart")
+    end
+    local cam = workspace.CurrentCamera
+    if not cam then return end
+
+    for _, plr in pairs(Players:GetPlayers()) do
+        if not esp_is_enemy(plr) then
+            local d = espData[plr]
+            if d then esp_hide(d) end
+            continue
+        end
+
+        local root, hum = esp_get_root(plr)
+        if not root or not hum then
+            local d = espData[plr]
+            if d then esp_hide(d) end
+            continue
+        end
+
+        local d = esp_create(plr)
+
+        local dist = 0
+        if localRoot then dist = (root.Position - localRoot.Position).Magnitude end
+        if dist > espConfig.maxDist then esp_hide(d) continue end
+
+        local screenPos, onScreen = cam:WorldToViewportPoint(root.Position)
+        if not onScreen then esp_hide(d) continue end
+
+        local px, py = screenPos.X, screenPos.Y
+
+        local boxH = math.clamp(1200 / dist, 20, 120)
+        local boxW = boxH * 0.55
+        local boxX = px - boxW / 2
+        local boxY = py - boxH * 0.5
+
+        if espConfig.showBox then
+            d.box.Size = UDim2.new(0, boxW, 0, boxH)
+            d.box.Position = UDim2.new(0, boxX, 0, boxY)
+            d.box.Visible = true
+        else
+            d.box.Visible = false
+        end
+
+        if espConfig.showHealth then
+            local pct = math.clamp(hum.Health / hum.MaxHealth, 0, 1)
+            local bw = 4
+            local bx = boxX - bw - 3
+            local by = boxY
+            d.healthBg.Size = UDim2.new(0, bw, 0, boxH)
+            d.healthBg.Position = UDim2.new(0, bx, 0, by)
+            d.healthBg.Visible = true
+
+            local fillH = boxH * pct
+            d.healthFill.Size = UDim2.new(0, bw, 0, fillH)
+            d.healthFill.Position = UDim2.new(0, bx, 0, by + (boxH - fillH))
+            d.healthFill.Visible = true
+        else
+            d.healthBg.Visible = false
+            d.healthFill.Visible = false
+        end
+
+        if espConfig.showName then
+            d.name.Position = UDim2.new(0, px, 0, boxY - 2)
+            d.name.Text = plr.Name
+            d.name.Visible = true
+        else
+            d.name.Visible = false
+        end
+
+        if espConfig.showDist then
+            d.dist.Position = UDim2.new(0, px, 0, boxY + boxH + 4)
+            d.dist.Text = string.format("%d studs", math.floor(dist))
+            d.dist.Visible = true
+        else
+            d.dist.Visible = false
+        end
+    end
+
+    for plr, d in pairs(espData) do
+        if not plr.Parent then esp_remove(plr) end
+    end
+end
+
+local function esp_start()
+    if espConn then return end
+    espConn = RunService.RenderStepped:Connect(function()
+        pcall(esp_update)
+    end)
+end
+
+local function esp_stop()
+    if espConn then
+        espConn:Disconnect()
+        espConn = nil
+    end
+    for _, d in pairs(espData) do esp_hide(d) end
+end
+
+Players.PlayerRemoving:Connect(function(plr) esp_remove(plr) end)
+
+-- CARD ESP
+local espCard = makeCard(espPage, "ESP — VISUALIZAR JOGADORES", 340)
+
+local espMainBtn = makeActionButton(
+    espCard,
+    espConfig.enabled and "ESP: LIGADO" or "ESP: DESLIGADO",
+    UDim2.new(0, 12, 0, 38),
+    UDim2.new(1, -24, 0, 34)
+)
+
+local toggleRow = create("Frame", {
+    Size = UDim2.new(1, -24, 0, 72),
+    Position = UDim2.new(0, 12, 0, 82),
+    BackgroundTransparency = 1
+}, espCard)
+
+local toggleDefs = {
+    { label = "TEAM",   key = "teamCheck",  col = 0, row = 0 },
+    { label = "BOX",    key = "showBox",    col = 1, row = 0 },
+    { label = "HEALTH", key = "showHealth", col = 0, row = 1 },
+    { label = "NOME",   key = "showName",   col = 1, row = 1 },
+    { label = "DIST",   key = "showDist",   col = 0, row = 2 },
+}
+
+local toggleButtons = {}
+
+local function esp_refresh_toggle(key)
+    local btn = toggleButtons[key]
+    if not btn then return end
+    local def = nil
+    for _, d in ipairs(toggleDefs) do
+        if d.key == key then def = d; break end
+    end
+    if def then
+        btn.Text = def.label .. ": " .. (espConfig[key] and "ON" or "OFF")
+    end
+end
+
+for _, def in ipairs(toggleDefs) do
+    local btn = create("TextButton", {
+        Name = "ESP_TOGGLE_" .. def.key,
+        Size = UDim2.new(0.48, 0, 0, 22),
+        Position = UDim2.new(def.col * 0.52, 0, 0, def.row * 24),
+        BackgroundColor3 = SOFT,
+        Text = def.label .. ": " .. (espConfig[def.key] and "ON" or "OFF"),
+        TextColor3 = WHITE,
+        TextSize = 10,
+        Font = Enum.Font.GothamBold,
+        BorderSizePixel = 0,
+        AutoButtonColor = true
+    }, toggleRow)
+    round(btn, 6)
+
+    btn.MouseButton1Click:Connect(function()
+        espConfig[def.key] = not espConfig[def.key]
+        esp_refresh_toggle(def.key)
+        saveConfig()
+    end)
+
+    toggleButtons[def.key] = btn
+end
+
+local espDistLabel = makeLabel(
+    espCard,
+    "DISTANCIA MAXIMA: " .. espConfig.maxDist .. " studs",
+    UDim2.new(1, -24, 0, 22),
+    UDim2.new(0, 12, 0, 164),
+    Enum.Font.GothamBold, WHITE
+)
+espDistLabel.TextSize = 11
+
+local espDistTrack = create("TextButton", {
+    Size = UDim2.new(1, -30, 0, 16),
+    Position = UDim2.new(0, 15, 0, 194),
+    BackgroundColor3 = SOFT,
+    Text = "",
+    BorderSizePixel = 0,
+    AutoButtonColor = false
+}, espCard)
+round(espDistTrack, 10)
+
+local espDistFill = create("Frame", {
+    Size = UDim2.new(espConfig.maxDist / 1500, 0, 1, 0),
+    BackgroundColor3 = currentTheme,
+    BorderSizePixel = 0
+}, espDistTrack)
+round(espDistFill, 10)
+registerBackground(espDistFill)
+
+local espDistActive
+
+local function esp_update_dist(input)
+    local w = espDistTrack.AbsoluteSize.X
+    if w <= 0 then return end
+    local ratio = math.clamp(
+        (input.Position.X - espDistTrack.AbsolutePosition.X) / w, 0, 1
+    )
+    espConfig.maxDist = math.clamp(math.floor(ratio * 1500), 50, 1500)
+    espDistFill.Size = UDim2.new(espConfig.maxDist / 1500, 0, 1, 0)
+    espDistLabel.Text = "DISTANCIA MAXIMA: " .. espConfig.maxDist .. " studs"
+    saveConfig()
+end
+
+espDistTrack.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.Touch
+    or input.UserInputType == Enum.UserInputType.MouseButton1 then
+        espDistActive = input
+        esp_update_dist(input)
+    end
+end)
+
+UIS.InputChanged:Connect(function(input)
+    if not espDistActive then return end
+    if input == espDistActive or (
+        espDistActive.UserInputType == Enum.UserInputType.MouseButton1
+        and input.UserInputType == Enum.UserInputType.MouseMovement
+    ) then
+        esp_update_dist(input)
+    end
+end)
+
+UIS.InputEnded:Connect(function(input)
+    if input == espDistActive then espDistActive = nil end
+end)
+
+local colorRow = create("Frame", {
+    Size = UDim2.new(1, -24, 0, 30),
+    Position = UDim2.new(0, 12, 0, 222),
+    BackgroundTransparency = 1
+}, espCard)
+
+local colorPresets = {
+    { c = Color3.fromRGB(255, 60, 60) },
+    { c = Color3.fromRGB(60, 220, 255) },
+    { c = Color3.fromRGB(60, 255, 90) },
+}
+
+for i, preset in ipairs(colorPresets) do
+    local swatch = create("TextButton", {
+        Size = UDim2.new(0.32, 0, 1, 0),
+        Position = UDim2.new((i - 1) * 0.34, 0, 0, 0),
+        BackgroundColor3 = preset.c,
+        Text = "",
+        BorderSizePixel = 0,
+        AutoButtonColor = true
+    }, colorRow)
+    round(swatch, 6)
+
+    swatch.MouseButton1Click:Connect(function()
+        espConfig.boxColor = preset.c
+        for _, d in pairs(espData) do
+            d.box.BackgroundColor3 = preset.c
+            if d.box:FindFirstChildOfClass("UIStroke") then
+                d.box:FindFirstChildOfClass("UIStroke").Color = preset.c
+            end
+        end
+        saveConfig()
+    end)
+end
+
+local espReset = makeActionButton(
+    espCard,
+    "RESTAURAR PADRAO ESP",
+    UDim2.new(0, 12, 0, 290),
+    UDim2.new(1, -24, 0, 30)
+)
+
+espReset.MouseButton1Click:Connect(function()
+    espConfig.teamCheck = true
+    espConfig.maxDist = 500
+    espConfig.showBox = false
+    espConfig.showHealth = false
+    espConfig.showName = true
+    espConfig.showDist = true
+    espConfig.boxColor = Color3.fromRGB(255, 60, 60)
+
+    for key, _ in pairs(toggleButtons) do
+        esp_refresh_toggle(key)
+    end
+
+    espDistLabel.Text = "DISTANCIA MAXIMA: " .. espConfig.maxDist .. " studs"
+    espDistFill.Size = UDim2.new(espConfig.maxDist / 1500, 0, 1, 0)
+
+    if espConfig.enabled then esp_start() end
+    saveConfig()
+    setStatus("ESP RESTAURADO")
+end)
+
+local function esp_refresh_main_btn()
+    if espConfig.enabled then
+        espMainBtn.Text = "ESP: LIGADO"
+        espMainBtn.BackgroundColor3 = Color3.fromRGB(60, 200, 90)
+        esp_start()
+    else
+        espMainBtn.Text = "ESP: DESLIGADO"
+        espMainBtn.BackgroundColor3 = currentTheme
+        esp_stop()
+    end
+end
+
+espMainBtn.MouseButton1Click:Connect(function()
+    espConfig.enabled = not espConfig.enabled
+    esp_refresh_main_btn()
+    saveConfig()
+end)
+
+if not espBooted then
+    espBooted = true
+    esp_refresh_main_btn()
+end
+
+-- ============ PÁGINA RAGDOLL (nova) ============
+local ragdollCard = makeCard(movementPage, "RAGDOLL", 140)
+
+local ragdollButton = makeActionButton(
+    ragdollCard,
+    ragdollEnabled and "RAGDOLL: LIGADO" or "RAGDOLL: DESLIGADO",
+    UDim2.new(0, 12, 0, 40),
+    UDim2.new(1, -24, 0, 36)
+)
+
+local function ragdoll_refresh_button()
+    ragdollButton.Text = ragdollEnabled and "RAGDOLL: LIGADO" or "RAGDOLL: DESLIGADO"
+    ragdollButton.BackgroundColor3 = ragdollEnabled and Color3.fromRGB(60, 200, 90) or currentTheme
+end
+
+ragdollButton.MouseButton1Click:Connect(function()
+    ragdollEnabled = not ragdollEnabled
+    ragdoll_refresh_button()
+    ragdoll_apply(ragdollEnabled)
+    saveConfig()
+end)
+
+local ragdollHint = makeLabel(
+    ragdollCard,
+    "Ativa o ragdoll no seu personagem (Physics state).",
+    UDim2.new(1, -24, 0, 30),
+    UDim2.new(0, 12, 0, 88),
+    Enum.Font.Gotham, MUTED
+)
+ragdollHint.TextSize = 10
+
+ragdoll_refresh_button()
+
+gui.Destroying:Connect(function()
+    esp_stop()
+    if ragdollConnection then
+        ragdollConnection:Disconnect()
+        ragdollConnection = nil
+    end
+end)
+
+espGui.Destroying:Connect(function()
+    esp_stop()
+end)
+
+-- APLICA CONFIG
+task.defer(applySpeed)
+if superJumpEnabled then
+    task.defer(function() applySuperJump(getHumanoid()) end)
+end
+if ragdollEnabled then
+    task.defer(function()
+        task.wait(0.3)
+        ragdoll_apply(true)
+    end)
+end
+
+if configSaveAvailable then
+    task.delay(1, function() setStatus("CONFIGURACOES AUTOMATICAS ATIVAS") end)
+else
+    task.delay(1, function() setStatus("DELTA SEM SUPORTE A SALVAMENTO") end)
+end
